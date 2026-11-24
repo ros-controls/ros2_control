@@ -56,6 +56,8 @@ class ControllerManager(Plugin):
     _service_timeout = 2.0 / _cm_update_freq
     # Timeout (in seconds) for the response of user actions like loading or switching controllers
     _action_timeout = 10.0
+    # Interval (in milliseconds) for checking whether a service became available
+    _ready_poll_interval = 20
     # Timeout (in seconds) for the controller manager to perform a controller switch
     _switch_timeout = 0.3
 
@@ -251,22 +253,36 @@ class ControllerManager(Plugin):
         """
         Call a service without blocking the GUI thread.
 
-        Calls on_done(response, error) in the GUI thread, with error being None on success. Fails
-        right away if the service is not available. on_done is not called if the client was
-        destroyed in the meantime, e.g., because another controller manager was selected.
+        Calls on_done(response, error) in the GUI thread, with error being None on success. The
+        timeout (in seconds) covers both waiting for the service to become available and waiting
+        for its response. on_done is not called if the client was destroyed in the meantime,
+        e.g., because another controller manager was selected.
         """
         if timeout is None:
             timeout = self._service_timeout
         client = self._get_client(srv_type, srv_name)
+        self._call_when_ready(client, request, on_done, time.monotonic() + timeout)
+
+    def _call_when_ready(self, client, request, on_done, deadline):
+        if not self._is_alive(client):
+            return
         if not client.service_is_ready():
-            on_done(None, ServiceNotFoundError(f"Could not contact service {srv_name}"))
+            # A new client may need a moment to be matched with the service
+            if time.monotonic() >= deadline:
+                on_done(None, ServiceNotFoundError(f"Could not contact service {client.srv_name}"))
+            else:
+                self._start_single_shot(
+                    self._ready_poll_interval,
+                    lambda: self._call_when_ready(client, request, on_done, deadline),
+                )
             return
 
         # The rqt executor spins the node, the response is handled in the GUI thread
         future = client.call_async(request)
         future.add_done_callback(lambda f: self._service_done.emit(client, f, on_done))
         self._start_single_shot(
-            int(1000.0 * timeout), lambda: self._on_service_timeout(client, future, on_done)
+            max(0, int(1000.0 * (deadline - time.monotonic()))),
+            lambda: self._on_service_timeout(client, future, on_done),
         )
 
     def _on_service_timeout(self, client, future, on_done):

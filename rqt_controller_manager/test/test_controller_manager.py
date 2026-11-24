@@ -27,6 +27,7 @@ from controller_manager_msgs.srv import (  # noqa: E402
     ListControllers,
     ListHardwareComponents,
     LoadController,
+    UnloadController,
 )
 from python_qt_binding.QtCore import QObject  # noqa: E402
 from python_qt_binding.QtWidgets import QApplication  # noqa: E402
@@ -319,3 +320,18 @@ def test_long_action_does_not_deselect_controller_manager(plugin, cm):
     cm.configure_release.set()
     assert wait_for(lambda: ("load_controller", "unloaded_ctrl") in cm.calls)
     assert not deselected(plugin)
+
+
+def test_steps_wait_for_service_to_become_ready(plugin, cm):
+    select_and_wait(plugin, "/fake_controller_manager")
+    plugin._call_steps([_name_step(UnloadController, "unload_controller", "ctrl")])
+
+    # The service becomes available only after the step started, e.g., during discovery
+    def unload(request, response):
+        cm.calls.append(("unload_controller", request.name))
+        response.ok = True
+        return response
+
+    assert not wait_for(lambda: cm.calls, timeout=TIMEOUT / 5)
+    cm.node.create_service(UnloadController, "~/unload_controller", unload)
+    assert wait_for(lambda: cm.calls == [("unload_controller", "ctrl")])
