@@ -18,6 +18,7 @@
 #include "hardware_interface/lexical_casts.hpp"
 #include "hardware_interface/system_interface.hpp"
 #include "rclcpp/logging.hpp"
+#include "std_msgs/msg/string.hpp"
 #include "ros2_control_test_assets/test_hardware_interface_constants.hpp"
 
 using hardware_interface::CommandInterface;
@@ -75,6 +76,13 @@ class TestSystem : public SystemInterface
     if (get_hardware_info().joints[0].state_interfaces[1].name == "does_not_exist")
     {
       return CallbackReturn::ERROR;
+    }
+
+    const auto & hardware_parameters = get_hardware_info().hardware_parameters;
+    if (hardware_parameters.count("test_node_topic"))
+    {
+      test_node_publisher_ = get_node()->create_publisher<std_msgs::msg::String>(
+        hardware_parameters.at("test_node_topic"), 1);
     }
 
     if (get_hardware_info().rw_rate == 0u)
@@ -289,6 +297,7 @@ private:
   CommandInterface::SharedPtr max_acceleration_command_;
   StateInterface::SharedPtr configuration_state_;
   CommandInterface::SharedPtr configuration_command_;
+  rclcpp::Publisher<std_msgs::msg::String>::SharedPtr test_node_publisher_;
 };
 
 class TestUninitializableSystem : public TestSystem
