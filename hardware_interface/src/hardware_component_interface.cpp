@@ -142,6 +142,7 @@ CallbackReturn HardwareComponentInterface::init(
     node_arguments.insert(
       node_arguments.end(), custom_node_arguments.begin(), custom_node_arguments.end());
     node_arguments.insert(node_arguments.end(), node_options_args.begin(), node_options_args.end());
+    options.use_global_arguments(false);
     options.arguments(node_arguments);
 
     impl_->hardware_component_node_ =
