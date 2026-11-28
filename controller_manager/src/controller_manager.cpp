@@ -3478,7 +3478,7 @@ controller_interface::return_type ControllerManager::update(
           if (controller_ret != controller_interface::return_type::OK)
           {
             RCLCPP_ERROR(
-              get_logger(), "Controller '%s' update returned with ERROR.",
+              get_logger(), "Controller '%s' update returned with not OK.",
               loaded_controller.info.name.c_str());
           }
           if (trigger_status && trigger_result.execution_time.has_value())
