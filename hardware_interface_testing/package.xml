@@ -17,6 +17,7 @@
   <depend>lifecycle_msgs</depend>
   <depend>pluginlib</depend>
   <depend>rclcpp_lifecycle</depend>
+  <depend>std_msgs</depend>
   <depend>ros2_control_test_assets</depend>
   <depend>fmt</depend>
 
