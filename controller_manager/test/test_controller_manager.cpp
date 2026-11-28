@@ -3645,3 +3645,70 @@ TEST_F(TestControllerManagerNotHandlingExceptions, controller_configure_on_excep
     lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE,
     test_controller->get_lifecycle_state().id());
 }
+
+
+class TestControllerManagerHardwareNodeOptions : public ::testing::Test
+{
+protected:
+  static void SetUpTestSuite() { rclcpp::init(0, nullptr); }
+  static void TearDownTestSuite() { rclcpp::shutdown(); }
+
+  void SetUp() override
+  {
+    executor_ = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
+
+    auto node_options = controller_manager::get_cm_node_options();
+    node_options.arguments({
+      "--ros-args",
+      "-r",
+      "hardware_topic:=remapped_hardware_topic",
+    });
+
+    auto robot_description = ros2_control_test_assets::minimal_robot_urdf;
+    const std::string plugin = "<plugin>test_system</plugin>";
+    const std::string plugin_with_test_topic =
+      plugin + "<param name=\"test_node_topic\">hardware_topic</param>";
+    const auto plugin_pos = robot_description.find(plugin);
+    ASSERT_NE(plugin_pos, std::string::npos);
+    robot_description.replace(plugin_pos, plugin.size(), plugin_with_test_topic);
+
+    cm_ = std::make_shared<controller_manager::ControllerManager>(
+      executor_, robot_description, true, TEST_CM_NAME, "", node_options);
+    executor_->add_node(cm_);
+  }
+
+  void TearDown() override
+  {
+    if (cm_)
+    {
+      executor_->remove_node(cm_);
+      cm_.reset();
+    }
+    executor_.reset();
+  }
+
+  std::shared_ptr<rclcpp::executors::SingleThreadedExecutor> executor_;
+  std::shared_ptr<controller_manager::ControllerManager> cm_;
+};
+
+TEST_F(
+  TestControllerManagerHardwareNodeOptions,
+  forwards_node_options_arguments_to_hardware_component)
+{
+  constexpr auto expected_topic = "/remapped_hardware_topic";
+  for (int i = 0; i < 20; ++i)
+  {
+    executor_->spin_some();
+    const auto topic_names_and_types = cm_->get_topic_names_and_types();
+    if (topic_names_and_types.find(expected_topic) != topic_names_and_types.end())
+    {
+      EXPECT_THAT(
+        topic_names_and_types.at(expected_topic),
+        ::testing::Contains("std_msgs/msg/String"));
+      return;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(50));
+  }
+
+  FAIL() << "Hardware component publisher was not discovered on " << expected_topic;
+}
