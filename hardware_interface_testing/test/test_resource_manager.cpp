@@ -24,9 +24,11 @@
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <future>
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <thread>
 #include <tuple>
 #include <unordered_map>
 #include <vector>
@@ -722,6 +724,94 @@ TEST_F(ResourceManagerTest, lifecycle_all_resources)
       status_map[TEST_SYSTEM_HARDWARE_NAME].state.label(),
       hardware_interface::lifecycle_state_names::FINALIZED);
   }
+}
+
+void expect_all_components_finalized(TestableResourceManager & rm)
+{
+  for (const auto & [name, status] : rm.get_components_status())
+  {
+    EXPECT_EQ(status.state.id(), lifecycle_msgs::msg::State::PRIMARY_STATE_FINALIZED) << name;
+  }
+}
+
+// Regression test for https://github.com/ros-controls/ros2_control/issues/3809: a shutdown
+// (SIGINT/SIGTERM) arriving while the components are loaded must not deadlock.
+// With a lock-order inversion this hangs instead of failing; ctest's TIMEOUT then fails it.
+// shutdown_lock_order_matches_load below catches the inversion deterministically.
+TEST_F(ResourceManagerTest, shutdown_during_load_and_initialize_components)
+{
+  TestableResourceManager rm(node_);
+  std::string urdf = ros2_control_test_assets::minimal_robot_urdf;
+  const std::string plugin_tag = "<plugin>test_system</plugin>";
+  urdf.replace(
+    urdf.find(plugin_tag), plugin_tag.size(),
+    plugin_tag + "<param name=\"sleep_on_init\">500</param>");
+  hardware_interface::ResourceManagerParams rm_params;
+  rm_params.robot_description = urdf;
+  rm_params.update_rate = 100;
+
+  auto load_future = std::async(
+    std::launch::async,
+    [&rm, &rm_params]() { return rm.load_and_initialize_components(rm_params); });
+
+  // wait until the load thread holds resources_lock_, i.e. it is loading the components
+  const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (rm.resources_lock_.try_lock())
+  {
+    rm.resources_lock_.unlock();
+    ASSERT_LT(std::chrono::steady_clock::now(), deadline) << "Loading did not start";
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  auto shutdown_future =
+    std::async(std::launch::async, [&rm]() { return rm.shutdown_components(); });
+
+  ASSERT_EQ(load_future.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+  ASSERT_EQ(shutdown_future.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+  EXPECT_TRUE(load_future.get());
+  EXPECT_TRUE(shutdown_future.get());
+  ASSERT_EQ(rm.get_components_status().size(), 3u);
+  expect_all_components_finalized(rm);
+}
+
+// Deterministic check for https://github.com/ros-controls/ros2_control/issues/3809:
+// load_and_initialize_components() takes resources_lock_ before resource_interfaces_lock_, so
+// shutdown_components() must not hold resource_interfaces_lock_ while waiting for resources_lock_.
+TEST_F(ResourceManagerTest, shutdown_lock_order_matches_load)
+{
+  TestableResourceManager rm(node_, ros2_control_test_assets::minimal_robot_urdf);
+
+  // act as the load thread: hold resources_lock_ while shutdown starts
+  rm.resources_lock_.lock();
+  auto shutdown_future =
+    std::async(std::launch::async, [&rm]() { return rm.shutdown_components(); });
+
+  // The load thread would now block on resource_interfaces_lock_. Only try_lock it, so a wrong
+  // order fails here instead of deadlocking. No ASSERT_* until resources_lock_ is released:
+  // returning early would block in the future's destructor while we still hold the lock.
+  bool resource_interfaces_lock_taken_by_shutdown = false;
+  const auto probe_end = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
+  while (std::chrono::steady_clock::now() < probe_end &&
+         !resource_interfaces_lock_taken_by_shutdown)
+  {
+    if (rm.resource_interfaces_lock_.try_lock())
+    {
+      rm.resource_interfaces_lock_.unlock();
+    }
+    else
+    {
+      resource_interfaces_lock_taken_by_shutdown = true;
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+  EXPECT_FALSE(resource_interfaces_lock_taken_by_shutdown)
+    << "shutdown_components() takes resource_interfaces_lock_ before resources_lock_";
+  EXPECT_EQ(shutdown_future.wait_for(std::chrono::seconds(0)), std::future_status::timeout);
+  rm.resources_lock_.unlock();
+
+  ASSERT_EQ(shutdown_future.wait_for(std::chrono::seconds(10)), std::future_status::ready);
+  EXPECT_TRUE(shutdown_future.get());
+  expect_all_components_finalized(rm);
 }
 
 TEST_F(ResourceManagerTest, lifecycle_individual_resources)
