@@ -734,10 +734,7 @@ void expect_all_components_finalized(TestableResourceManager & rm)
   }
 }
 
-// Regression test for https://github.com/ros-controls/ros2_control/issues/3809: a shutdown
-// (SIGINT/SIGTERM) arriving while the components are loaded must not deadlock.
-// With a lock-order inversion this hangs instead of failing; ctest's TIMEOUT then fails it.
-// shutdown_lock_order_matches_load below catches the inversion deterministically.
+// https://github.com/ros-controls/ros2_control/issues/3809
 TEST_F(ResourceManagerTest, shutdown_during_load_and_initialize_components)
 {
   TestableResourceManager rm(node_);
@@ -754,7 +751,6 @@ TEST_F(ResourceManagerTest, shutdown_during_load_and_initialize_components)
     std::launch::async,
     [&rm, &rm_params]() { return rm.load_and_initialize_components(rm_params); });
 
-  // wait until the load thread holds resources_lock_, i.e. it is loading the components
   const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
   while (rm.resources_lock_.try_lock())
   {
@@ -774,21 +770,16 @@ TEST_F(ResourceManagerTest, shutdown_during_load_and_initialize_components)
   expect_all_components_finalized(rm);
 }
 
-// Deterministic check for https://github.com/ros-controls/ros2_control/issues/3809:
-// load_and_initialize_components() takes resources_lock_ before resource_interfaces_lock_, so
-// shutdown_components() must not hold resource_interfaces_lock_ while waiting for resources_lock_.
+// https://github.com/ros-controls/ros2_control/issues/3809
 TEST_F(ResourceManagerTest, shutdown_lock_order_matches_load)
 {
   TestableResourceManager rm(node_, ros2_control_test_assets::minimal_robot_urdf);
 
-  // act as the load thread: hold resources_lock_ while shutdown starts
   rm.resources_lock_.lock();
   auto shutdown_future =
     std::async(std::launch::async, [&rm]() { return rm.shutdown_components(); });
 
-  // The load thread would now block on resource_interfaces_lock_. Only try_lock it, so a wrong
-  // order fails here instead of deadlocking. No ASSERT_* until resources_lock_ is released:
-  // returning early would block in the future's destructor while we still hold the lock.
+  // no ASSERT_* while holding resources_lock_: the future's destructor would deadlock
   bool resource_interfaces_lock_taken_by_shutdown = false;
   const auto probe_end = std::chrono::steady_clock::now() + std::chrono::milliseconds(200);
   while (std::chrono::steady_clock::now() < probe_end &&

@@ -79,8 +79,6 @@ class TestSystem : public SystemInterface
 
     check_injected_failure("on_init");
 
-    // Lets tests keep the resource manager busy loading this component, e.g. to overlap
-    // load_and_initialize_components() with shutdown_components()
     const auto & hw_params = get_hardware_info().hardware_parameters;
     if (hw_params.count("sleep_on_init"))
     {
