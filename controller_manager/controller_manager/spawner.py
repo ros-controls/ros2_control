@@ -33,6 +33,7 @@ from controller_manager import (
 )
 from controller_manager_msgs.srv import SwitchController
 from controller_manager.controller_manager_services import ServiceNotFoundError, bcolors
+from controller_manager.grant_envelope import request_robotics_envelope
 
 from filelock import Timeout, FileLock
 import rclpy
@@ -514,6 +515,7 @@ def main(args=None):
                     ):
                         return 1
 
+                request_robotics_envelope(controller_name)
                 ret = load_controller(
                     node,
                     controller_manager_name,
