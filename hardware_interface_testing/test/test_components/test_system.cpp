@@ -79,6 +79,15 @@ class TestSystem : public SystemInterface
 
     check_injected_failure("on_init");
 
+    // Lets tests keep the resource manager busy loading this component, e.g. to overlap
+    // load_and_initialize_components() with shutdown_components()
+    const auto & hw_params = get_hardware_info().hardware_parameters;
+    if (hw_params.count("sleep_on_init"))
+    {
+      std::this_thread::sleep_for(
+        std::chrono::milliseconds(std::stoi(hw_params.at("sleep_on_init"))));
+    }
+
     // Simulating initialization error
     if (get_hardware_info().joints[0].state_interfaces[1].name == "does_not_exist")
     {
