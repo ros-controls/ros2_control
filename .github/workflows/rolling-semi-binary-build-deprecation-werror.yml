@@ -20,6 +20,8 @@ on:
       - 'ros2_control-not-released.rolling.repos'
       - 'ros2_control-not-released.lyrical.repos'
       - '**.xml'
+      - '**.msg'
+      - '**.srv'
 
 concurrency:
   # PR runs share a group per PR, so a new push cancels the superseded run.

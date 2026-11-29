@@ -15,6 +15,9 @@ on:
       - '**/CMakeLists.txt'
       - 'ros2_control.rolling.repos'
       - 'ros2_control.lyrical.repos'
+      - '**.msg'
+      - '**.srv'
+      - '**.xml'
   pull_request:
     branches:
       - master

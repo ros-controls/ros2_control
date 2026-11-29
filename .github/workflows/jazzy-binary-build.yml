@@ -17,6 +17,9 @@ on:
       - '**/package.xml'
       - '**/CMakeLists.txt'
       - 'ros2_control-not-released.jazzy.repos'
+      - '**.msg'
+      - '**.srv'
+      - '**.xml'
   push: *event
   schedule:
     # Run every morning to detect flakiness and broken dependencies

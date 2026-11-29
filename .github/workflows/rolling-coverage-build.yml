@@ -15,6 +15,9 @@ on:
       - '**/CMakeLists.txt'
       - 'ros2_control.rolling.repos'
       - 'codecov.yml'
+      - '**.msg'
+      - '**.srv'
+      - '**.xml'
 
 concurrency:
   # PR runs share a group per PR, so a new push cancels the superseded run.

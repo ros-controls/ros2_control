@@ -15,6 +15,9 @@ on:
       - '**/CMakeLists.txt'
       - 'ros2_control.humble.repos'
       - 'codecov.yml'
+      - '**.msg'
+      - '**.srv'
+      - '**.xml'
   push: *event
 
 concurrency:

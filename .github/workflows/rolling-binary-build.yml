@@ -18,6 +18,9 @@ on:
       - '**/CMakeLists.txt'
       - 'ros2_control-not-released.rolling.repos'
       - 'ros2_control-not-released.lyrical.repos'
+      - '**.msg'
+      - '**.srv'
+      - '**.xml'
   schedule:
     # Run every morning to detect flakiness and broken dependencies
     - cron: '03 1 * * MON-FRI'

@@ -14,6 +14,9 @@ on:
       - '**/package.xml'
       - '**/CMakeLists.txt'
       - 'ros2_control.jazzy.repos'
+      - '**.msg'
+      - '**.srv'
+      - '**.xml'
   pull_request:
     branches:
       - jazzy
