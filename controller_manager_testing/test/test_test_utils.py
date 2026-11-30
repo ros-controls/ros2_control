@@ -32,7 +32,7 @@ import unittest
 from sensor_msgs.msg import JointState
 
 import rclpy
-from controller_manager.test_utils import (
+from controller_manager_testing.test_utils import (
     check_if_js_published,
 )
 import threading
@@ -73,4 +73,5 @@ class TestFixture(unittest.TestCase):
         thread.start()
         check_if_js_published("/joint_states", ["joint0"])
 
-    # Note: Other test cases are in test_ros2_control_node_launch.py
+    # Note: The other helpers are tested in test_check_controllers_running.py and in
+    # controller_manager/test/test_ros2_control_node_launch.py
