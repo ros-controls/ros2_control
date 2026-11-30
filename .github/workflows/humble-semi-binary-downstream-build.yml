@@ -17,9 +17,15 @@ on:
       - '**/package.xml'
       - '**/CMakeLists.txt'
       - 'ros_controls.humble.repos'
+      - '**.msg'
+      - '**.srv'
+      - '**.xml'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # PR runs share a group per PR, so a new push cancels the superseded run.
+  # All other runs (push, schedule, manual) get a unique group: a group holds only one
+  # pending run, so sharing one would silently drop queued branch/scheduled runs.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
 jobs:
