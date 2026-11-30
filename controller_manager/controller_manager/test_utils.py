@@ -28,113 +28,32 @@
 #
 # Author: Christoph Froehlich
 
-import time
+"""Deprecated, use ``controller_manager_testing.test_utils`` instead."""
 
-from launch_testing_ros import WaitForTopics
-from sensor_msgs.msg import JointState
-from controller_manager.controller_manager_services import list_controllers
+import warnings
 
+try:
+    from controller_manager_testing.test_utils import (
+        check_controllers_running,
+        check_if_js_published,
+        check_node_running,
+    )
+except ModuleNotFoundError as e:
+    if e.name not in ("controller_manager_testing", "controller_manager_testing.test_utils"):
+        raise
+    raise ModuleNotFoundError(
+        "controller_manager.test_utils moved to the controller_manager_testing package: add "
+        "<test_depend>controller_manager_testing</test_depend> to your package.xml and import "
+        "from controller_manager_testing.test_utils",
+        name=e.name,
+    ) from e
 
-def check_node_running(node, node_name, timeout=5.0):
-    """
-    Checks if a node with the specified name is running within a given timeout.
+__all__ = ["check_controllers_running", "check_if_js_published", "check_node_running"]
 
-    Args:
-      node (Node): The ROS 2 node instance to use for discovering nodes.
-      node_name (str): The name of the node to check for.
-      timeout (float, optional): The maximum time to wait for the node to appear, in seconds. Defaults to 5.0.
-
-    Raises:
-      AssertionError: If the node with the specified name is not found within the timeout period.
-    """
-
-    start = time.time()
-    found = False
-    while time.time() - start < timeout and not found:
-        found = node_name in node.get_node_names()
-        time.sleep(0.1)
-    assert found, f"{node_name} not found!"
-
-
-def check_controllers_running(node, cnames, namespace="", state="active", timeout=10.0):
-    """
-    Check if the specified controllers are running on the given node.
-
-    Args:
-      node (Node): The ROS 2 node instance to use for discovering controllers.
-      cnames (list of str): List of controller names to check.
-      namespace (str, optional): The namespace in which to look for controllers. Defaults to "".
-      state (str, optional): The desired state of the controllers. Defaults to "active".
-      timeout (float, optional): The maximum time to wait for the node to appear, in seconds. Defaults to 10.0.
-
-    Raises:
-      AssertionError: If any of the specified controllers are not found or not in the desired state within the timeout period.
-    """
-
-    # wait for controller to be loaded before we call the CM services
-    found = {cname: False for cname in cnames}  # Define 'found' as a dictionary
-    start = time.time()
-    # namespace is either "/" (empty) or "/ns" if set
-    if namespace:
-        namespace_api = namespace
-        if not namespace_api.startswith("/"):
-            namespace_api = "/" + namespace_api
-        if namespace.endswith("/"):
-            namespace_api = namespace_api[:-1]
-    else:
-        namespace_api = "/"
-
-    while time.time() - start < timeout and not all(found.values()):
-        node_names_namespaces = node.get_node_names_and_namespaces()
-        for cname in cnames:
-            if any(name == cname and ns == namespace_api for name, ns in node_names_namespaces):
-                found[cname] = True
-        time.sleep(0.1)
-    assert all(
-        found.values()
-    ), f"Controller node(s) not found: {', '.join(['ns: ' + namespace_api + ', ctrl:' + cname for cname, is_found in found.items() if not is_found])}, but seeing {node.get_node_names_and_namespaces()}"
-
-    found = {cname: False for cname in cnames}  # Define 'found' as a dictionary
-    start = time.time()
-    # namespace is either "/" (empty) or "/ns" if set
-    if not namespace:
-        cm = "controller_manager"
-    else:
-        if namespace.endswith("/"):
-            cm = namespace + "controller_manager"
-        else:
-            cm = namespace + "/controller_manager"
-    while time.time() - start < timeout and not all(found.values()):
-        controllers = list_controllers(node, cm, 5.0).controller
-        assert controllers, "No controllers found!"
-        for c in controllers:
-            for cname in cnames:
-                if c.name == cname and c.state == state:
-                    found[cname] = True
-                    break
-        time.sleep(0.1)
-
-    assert all(
-        found.values()
-    ), f"Controller(s) not found or not {state}: {', '.join([cname for cname, is_found in found.items() if not is_found])}"
-
-
-def check_if_js_published(topic, joint_names):
-    """
-    Check if a JointState message is published on a given topic with the expected joint names.
-
-    Args:
-      topic (str): The name of the topic to check.
-      joint_names (list of str): The expected joint names in the JointState message.
-
-    Raises:
-      RuntimeError: If no message is received on the topic within the timeout.
-      AssertionError: If the number of joints in the message is incorrect,
-              or the joint names do not match the expected names.
-    """
-    # context manager guarantees shutdown() (own context + non-daemon spin thread) on failure too
-    with WaitForTopics([(topic, JointState)], timeout=20.0) as wait_for_topics:
-        msg = wait_for_topics.received_messages(topic)[0]
-        assert len(msg.name) == len(joint_names), "Wrong number of joints in message"
-        # use a set to compare the joint names, as the order might be different
-        assert set(msg.name) == set(joint_names), "Wrong joint names"
+warnings.warn(
+    "controller_manager.test_utils is deprecated and will be removed; add "
+    "<test_depend>controller_manager_testing</test_depend> to your package.xml and import "
+    "from controller_manager_testing.test_utils instead",
+    FutureWarning,
+    stacklevel=2,
+)
