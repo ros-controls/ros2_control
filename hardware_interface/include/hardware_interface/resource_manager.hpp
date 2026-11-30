@@ -394,6 +394,11 @@ public:
    */
   HardwareReadWriteStatus write(const rclcpp::Time & time, const rclcpp::Duration & period);
 
+  /// Write and report the command interfaces of hardware requesting deactivation.
+  HardwareReadWriteStatus write_with_deactivation(
+    const rclcpp::Time & time, const rclcpp::Duration & period,
+    std::vector<std::string> & deactivated_command_interfaces);
+
   /// Activates all available hardware components in the system.
   /**
    * All available hardware components int the ros2_control framework are activated.

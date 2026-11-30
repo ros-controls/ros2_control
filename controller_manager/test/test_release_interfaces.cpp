@@ -33,6 +33,69 @@ class TestReleaseInterfaces : public ControllerManagerFixture<controller_manager
 {
 };
 
+class SelfDeactivationTestController : public controller_interface::ControllerInterface
+{
+public:
+  explicit SelfDeactivationTestController(bool commands_hardware)
+  : commands_hardware_(commands_hardware)
+  {
+  }
+
+  controller_interface::CallbackReturn on_init() override
+  {
+    return controller_interface::CallbackReturn::SUCCESS;
+  }
+
+  controller_interface::InterfaceConfiguration command_interface_configuration() const override
+  {
+    using controller_interface::interface_configuration_type;
+    if (commands_hardware_)
+    {
+      return {interface_configuration_type::INDIVIDUAL, {"joint2/velocity"}};
+    }
+    return {interface_configuration_type::NONE, {}};
+  }
+
+  controller_interface::InterfaceConfiguration state_interface_configuration() const override
+  {
+    return {controller_interface::interface_configuration_type::INDIVIDUAL, {"joint2/position"}};
+  }
+
+  controller_interface::return_type update(const rclcpp::Time &, const rclcpp::Duration &) override
+  {
+    if (commands_hardware_ && trigger_fault)
+    {
+      command_interfaces_[0].set_value(24242424.0);
+    }
+    return controller_interface::return_type::OK;
+  }
+
+  bool trigger_fault = false;
+
+private:
+  bool commands_hardware_;
+};
+
+TEST_F(TestReleaseInterfaces, hardware_self_deactivation_only_stops_command_controller)
+{
+  auto command = std::make_shared<SelfDeactivationTestController>(true);
+  auto observer = std::make_shared<SelfDeactivationTestController>(false);
+  ASSERT_NE(cm_->add_controller(command, "command", "command"), nullptr);
+  ASSERT_NE(cm_->add_controller(observer, "observer", "observer"), nullptr);
+  ASSERT_EQ(cm_->configure_controller("command"), controller_interface::return_type::OK);
+  ASSERT_EQ(cm_->configure_controller("observer"), controller_interface::return_type::OK);
+  switch_test_controllers({"command", "observer"}, {}, STRICT);
+
+  using State = lifecycle_msgs::msg::State;
+  ASSERT_EQ(command->get_state().id(), State::PRIMARY_STATE_ACTIVE);
+  ASSERT_EQ(observer->get_state().id(), State::PRIMARY_STATE_ACTIVE);
+  command->trigger_fault = true;
+  ASSERT_EQ(cm_->update(TIME, PERIOD), controller_interface::return_type::OK);
+  cm_->write(TIME, PERIOD);
+  EXPECT_EQ(command->get_state().id(), State::PRIMARY_STATE_INACTIVE);
+  EXPECT_EQ(observer->get_state().id(), State::PRIMARY_STATE_ACTIVE);
+}
+
 TEST_F(TestReleaseInterfaces, switch_controllers_same_interface)
 {
   std::string controller_type =

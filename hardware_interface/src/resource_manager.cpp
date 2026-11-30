@@ -289,7 +289,16 @@ public:
 
     if (result)
     {
-      // TODO(destogl): make all command interfaces available (currently are all available)
+      for (const auto & interface : hardware_info_map_.at(hardware.get_name()).command_interfaces)
+      {
+        if (
+          std::find(
+            available_command_interfaces_.begin(), available_command_interfaces_.end(),
+            interface) == available_command_interfaces_.end())
+        {
+          available_command_interfaces_.push_back(interface);
+        }
+      }
     }
 
     return result;
@@ -1277,7 +1286,16 @@ HardwareReadWriteStatus ResourceManager::read(
 HardwareReadWriteStatus ResourceManager::write(
   const rclcpp::Time & time, const rclcpp::Duration & period)
 {
+  std::vector<std::string> deactivated_command_interfaces;
+  return write_with_deactivation(time, period, deactivated_command_interfaces);
+}
+
+HardwareReadWriteStatus ResourceManager::write_with_deactivation(
+  const rclcpp::Time & time, const rclcpp::Duration & period,
+  std::vector<std::string> & deactivated_command_interfaces)
+{
   std::lock_guard<std::recursive_mutex> guard(resources_lock_);
+  deactivated_command_interfaces.clear();
   read_write_status.ok = true;
   read_write_status.failed_hardware_names.clear();
 
@@ -1285,7 +1303,30 @@ HardwareReadWriteStatus ResourceManager::write(
   {
     for (auto & component : components)
     {
-      if (component.write(time, period) != return_type::OK)
+      const auto result = component.write(time, period);
+      if (result == return_type::DEACTIVATE)
+      {
+        const auto name = component.get_name();
+        const auto & interfaces = resource_storage_->hardware_info_map_.at(name).command_interfaces;
+        deactivated_command_interfaces.insert(
+          deactivated_command_interfaces.end(), interfaces.begin(), interfaces.end());
+        if (
+          component.get_state().id() == lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE &&
+          !resource_storage_->deactivate_hardware(component))
+        {
+          read_write_status.ok = false;
+          read_write_status.failed_hardware_names.push_back(name);
+          resource_storage_->remove_all_hardware_interfaces_from_available_list(name);
+          continue;
+        }
+        auto & available = resource_storage_->available_command_interfaces_;
+        for (const auto & interface : interfaces)
+        {
+          available.erase(
+            std::remove(available.begin(), available.end(), interface), available.end());
+        }
+      }
+      else if (result != return_type::OK)
       {
         read_write_status.ok = false;
         read_write_status.failed_hardware_names.push_back(component.get_name());
