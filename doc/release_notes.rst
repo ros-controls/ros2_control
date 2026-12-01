@@ -12,6 +12,7 @@ controller_interface
 ********************
 
 * The new ``PoseSensor`` semantic component provides a standard interface for hardware providing cartesian poses (`#1775 <https://github.com/ros-controls/ros2_control/pull/1775>`_)
+* The lifecycle state id is cached in the controller and can be queried thread-safe with ``get_lifecycle_id()``. The controller manager uses it instead of ``get_state()`` to avoid races with lifecycle transitions (`#1917 <https://github.com/ros-controls/ros2_control/issues/1917>`_)
 
 controller_manager
 ******************
