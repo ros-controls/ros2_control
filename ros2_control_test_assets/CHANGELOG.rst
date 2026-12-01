@@ -2,6 +2,14 @@
 Changelog for package ros2_control_test_assets
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+6.14.0 (2026-11-26)
+-------------------
+
+6.13.0 (2026-11-02)
+-------------------
+* Add GPIO interface validation tests (`#3553 <https://github.com/ros-controls/ros2_control/issues/3553>`_)
+* Contributors: ktyang
+
 6.12.0 (2026-10-07)
 -------------------
 
