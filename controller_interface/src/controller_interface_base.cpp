@@ -263,6 +263,7 @@ const rclcpp_lifecycle::State & ControllerInterfaceBase::configure()
         "instead.");
     }
     async_params.initialize(impl_->node_, "async_parameters.");
+    async_params.allow_non_realtime_cores = params.allow_non_realtime_cores;
     if (async_params.scheduling_policy == realtime_tools::AsyncSchedulingPolicy::DETACHED)
     {
       RCLCPP_ERROR(
@@ -274,10 +275,19 @@ const rclcpp_lifecycle::State & ControllerInterfaceBase::configure()
       get_node()->get_logger(), "Starting async handler with scheduler priority: %d",
       async_params.thread_priority);
     impl_->async_handler_ = std::make_unique<realtime_tools::AsyncFunctionHandler<return_type>>();
-    impl_->async_handler_->init(
-      std::bind(
-        &ControllerInterfaceBase::update, this, std::placeholders::_1, std::placeholders::_2),
-      async_params);
+    try
+    {
+      impl_->async_handler_->init(
+        std::bind(
+          &ControllerInterfaceBase::update, this, std::placeholders::_1, std::placeholders::_2),
+        async_params);
+    }
+    catch (const std::runtime_error & e)
+    {
+      RCLCPP_ERROR(get_node()->get_logger(), "%s", e.what());
+      impl_->async_handler_.reset();
+      return get_node()->get_current_state();
+    }
     impl_->async_handler_->start_thread();
   }
   REGISTER_ROS2_CONTROL_INTROSPECTION("total_triggers", &impl_->trigger_stats_.total_triggers);

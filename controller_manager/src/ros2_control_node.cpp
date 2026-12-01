@@ -12,6 +12,10 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
+#include <fmt/format.h>
+#include <fmt/ranges.h>
+
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
@@ -95,24 +99,75 @@ int main(int argc, char ** argv)
     cm->get_logger(), timing_config.expect_blocking_read_write,
     "Synchronizing control loop with hardware.");
 
-  std::thread cm_thread(
-    [cm, thread_priority, timing_config]()
+  std::vector<int> cpu_affinity = {};
+  rclcpp::Parameter cpu_affinity_param;
+  if (cm->get_parameter("cpu_affinity", cpu_affinity_param))
+  {
+    if (cpu_affinity_param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER)
     {
-      rclcpp::Parameter cpu_affinity_param;
-      if (cm->get_parameter("cpu_affinity", cpu_affinity_param))
+      cpu_affinity = {static_cast<int>(cpu_affinity_param.as_int())};
+    }
+    else if (cpu_affinity_param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER_ARRAY)
+    {
+      const auto cpu_affinity_param_array = cpu_affinity_param.as_integer_array();
+      cpu_affinity.assign(cpu_affinity_param_array.begin(), cpu_affinity_param_array.end());
+    }
+  }
+
+  const auto isolated_cpus = realtime_tools::get_isolated_cpus();
+  const bool allow_non_realtime_cores =
+    cm->get_parameter_or<bool>("allow_non_realtime_cores", false);
+  const bool require_realtime_cores = !isolated_cpus.empty() && !allow_non_realtime_cores;
+  if (isolated_cpus.empty())
+  {
+    RCLCPP_WARN_EXPRESSION(
+      cm->get_logger(), has_realtime,
+      "The real-time kernel has no reserved real-time CPU cores (isolcpus, nohz_full or isolated "
+      "cgroup partition). Other processes can interrupt the control loop.");
+  }
+  else
+  {
+    if (cpu_affinity.empty())
+    {
+      cpu_affinity = isolated_cpus;
+      RCLCPP_INFO(
+        cm->get_logger(), "No 'cpu_affinity' is set. Using the real-time cores of this system.");
+    }
+    const auto cpu_check = realtime_tools::check_realtime_cpu_affinity(
+      cpu_affinity, isolated_cpus, allow_non_realtime_cores);
+    if (!cpu_check.first)
+    {
+      RCLCPP_ERROR(cm->get_logger(), "%s", cpu_check.second.c_str());
+      rclcpp::shutdown();
+      return 1;
+    }
+    RCLCPP_WARN_EXPRESSION(
+      cm->get_logger(), !cpu_check.second.empty(), "%s", cpu_check.second.c_str());
+  }
+
+  std::atomic<int> exit_code{0};
+  std::thread cm_thread(
+    [cm, thread_priority, timing_config, cpu_affinity, require_realtime_cores, &exit_code]()
+    {
+      if (!cpu_affinity.empty())
       {
-        std::vector<int> cpus = {};
-        if (cpu_affinity_param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER)
+        const auto affinity_result = realtime_tools::set_current_thread_affinity(cpu_affinity);
+        if (affinity_result.first)
         {
-          cpus = {static_cast<int>(cpu_affinity_param.as_int())};
+          RCLCPP_INFO(
+            cm->get_logger(), "Control loop runs on the CPU cores [%s].",
+            fmt::format("{}", fmt::join(cpu_affinity, ", ")).c_str());
         }
-        else if (cpu_affinity_param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER_ARRAY)
+        else if (require_realtime_cores)
         {
-          const auto cpu_affinity_param_array = cpu_affinity_param.as_integer_array();
-          cpus.assign(cpu_affinity_param_array.begin(), cpu_affinity_param_array.end());
+          RCLCPP_ERROR(
+            cm->get_logger(), "Unable to pin the control loop to the real-time cores: '%s'",
+            affinity_result.second.c_str());
+          exit_code = 1;
+          rclcpp::shutdown();
+          return;
         }
-        const auto affinity_result = realtime_tools::set_current_thread_affinity(cpus);
-        if (!affinity_result.first)
+        else
         {
           RCLCPP_WARN(
             cm->get_logger(), "Unable to set the CPU affinity : '%s'",
@@ -181,5 +236,5 @@ int main(int argc, char ** argv)
   executor->spin();
   cm_thread.join();
   rclcpp::shutdown();
-  return 0;
+  return exit_code;
 }

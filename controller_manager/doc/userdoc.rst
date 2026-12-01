@@ -149,6 +149,20 @@ cpu_affinity (optional; int (or) int_array;)
   Sets the CPU affinity of the ``controller_manager`` node to the specified CPU core.
   If it is an integer, the node's affinity will be set to the specified CPU core.
   If it is an array of integers, the node's affinity will be set to the specified set of CPU cores.
+  If the system reserves CPU cores for real-time work, see ``allow_non_realtime_cores``.
+
+allow_non_realtime_cores (optional; bool; default: false)
+  The system can reserve CPU cores for real-time work with the kernel parameters ``isolcpus`` and ``nohz_full``,
+  or with isolated cgroup v2 partitions (``cpuset.cpus.partition = isolated``).
+  If the system has reserved cores, the real-time threads of the ``controller_manager``,
+  of asynchronous hardware components and of asynchronous controllers must run only on these cores:
+
+  * If no CPU affinity is set, the thread is pinned to the reserved cores.
+  * If the CPU affinity uses other cores, it is an error.
+    The ``controller_manager`` does not start, and the hardware component or controller fails to initialize.
+
+  Set this parameter to ``true`` to allow other cores. Then only a warning is printed.
+  If the system has no reserved cores, this parameter has no effect.
 
 thread_priority (optional; int; default: 50)
   Sets the thread priority of the ``controller_manager`` node to the specified value. The value must be between 0 and 99.

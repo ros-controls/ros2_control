@@ -155,6 +155,11 @@ ChainableControllerInterface
 controller_manager
 ******************
 
+* If the system reserves CPU cores for real-time work (``isolcpus``, ``nohz_full`` or isolated
+  cgroup v2 partitions), a ``cpu_affinity`` with other cores is now an error. This applies to the
+  controller manager, asynchronous hardware components and asynchronous controllers. Use only the
+  reserved cores, or set the controller manager parameter ``allow_non_realtime_cores`` to ``true``.
+
 * ``configure_controller`` now performs a single-step lifecycle transition and
   only accepts controllers in the ``unconfigured`` state (`#3196
   <https://github.com/ros-controls/ros2_control/pull/3196>`__). Previously an
