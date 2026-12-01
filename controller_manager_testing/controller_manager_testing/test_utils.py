@@ -29,11 +29,22 @@
 # Author: Christoph Froehlich
 
 import time
+import weakref
 
 from controller_manager_msgs.srv import ListControllers
 from launch_testing_ros import WaitForTopics
 import rclpy
 from sensor_msgs.msg import JointState
+
+# one client per node and service name, as with controller_manager's SingletonServiceCaller
+_clients = weakref.WeakKeyDictionary()
+
+
+def _get_client(node, service_name):
+    clients = _clients.setdefault(node, {})
+    if service_name not in clients:
+        clients[service_name] = node.create_client(ListControllers, service_name)
+    return clients[service_name]
 
 
 def _list_controllers(node, client, service_timeout=5.0, call_timeout=10.0, max_attempts=3):
@@ -86,7 +97,10 @@ def check_controllers_running(node, cnames, namespace="", state="active", timeou
       cnames (list of str): List of controller names to check.
       namespace (str, optional): The namespace in which to look for controllers. Defaults to "".
       state (str, optional): The desired state of the controllers. Defaults to "active".
-      timeout (float, optional): The maximum time to wait for the node to appear, in seconds. Defaults to 10.0.
+      timeout (float, optional): The maximum time, in seconds, to poll for the controller nodes and then
+        again for the controller states. Defaults to 10.0. It is checked between polls only: each
+        call of the list_controllers service may additionally wait up to 5 s for the service and
+        up to 3 x 10 s for a response.
 
     Raises:
       AssertionError: If any of the specified controllers are not found or not in the desired state within the timeout period.
@@ -126,21 +140,19 @@ def check_controllers_running(node, cnames, namespace="", state="active", timeou
             cm = namespace + "controller_manager"
         else:
             cm = namespace + "/controller_manager"
-    client = node.create_client(
-        ListControllers, node.resolve_service_name(f"{cm}/list_controllers")
+    # only expand the name: create_client applies the remapping rules
+    client = _get_client(
+        node, node.resolve_service_name(f"{cm}/list_controllers", only_expand=True)
     )
-    try:
-        while time.time() - start < timeout and not all(found.values()):
-            controllers = _list_controllers(node, client).controller
-            assert controllers, "No controllers found!"
-            for c in controllers:
-                for cname in cnames:
-                    if c.name == cname and c.state == state:
-                        found[cname] = True
-                        break
-            time.sleep(0.1)
-    finally:
-        node.destroy_client(client)
+    while time.time() - start < timeout and not all(found.values()):
+        controllers = _list_controllers(node, client).controller
+        assert controllers, "No controllers found!"
+        for c in controllers:
+            for cname in cnames:
+                if c.name == cname and c.state == state:
+                    found[cname] = True
+                    break
+        time.sleep(0.1)
 
     assert all(
         found.values()

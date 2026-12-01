@@ -103,17 +103,40 @@ class TestCheckControllersRunning(unittest.TestCase):
                     self.node, ["ctrl"], namespace=namespace, state="inactive"
                 )
 
-    def test_wrong_state_with_one_client(self):
+    def test_wrong_state(self):
         self.start_controller_manager("/wrong_state", [("ctrl", "inactive")])
+        with self.assertRaisesRegex(AssertionError, "not active"):
+            check_controllers_running(self.node, ["ctrl"], namespace="wrong_state", timeout=1.0)
+
+    def test_one_client_per_node_and_service(self):
+        self.start_controller_manager("/one_client", [("ctrl", "active")])
         with mock.patch.object(
             self.node, "create_client", wraps=self.node.create_client
         ) as create_client:
-            with self.assertRaisesRegex(AssertionError, "not active"):
-                check_controllers_running(
-                    self.node, ["ctrl"], namespace="wrong_state", timeout=1.0
-                )
-        create_client.assert_called_once()
-        self.assertEqual(list(self.node.clients), [])
+            check_controllers_running(self.node, ["ctrl"], namespace="one_client")
+            check_controllers_running(self.node, ["ctrl"], namespace="one_client")
+        create_client.assert_called_once_with(
+            ListControllers, "/one_client/controller_manager/list_controllers"
+        )
+        self.assertEqual(len(list(self.node.clients)), 1)
+
+    def test_remapping_is_applied_once(self):
+        # rules a -> b and b -> c: only one is applied, so the client reaches b
+        rules = []
+        for source, target in (("a", "b"), ("b", "c")):
+            rules += [
+                "-r",
+                f"/remap_{source}/controller_manager/list_controllers:="
+                f"/remap_{target}/controller_manager/list_controllers",
+            ]
+        node = rclpy.create_node(
+            "remapped", cli_args=["--ros-args", *rules], use_global_arguments=False
+        )
+        self.addCleanup(node.destroy_node)
+        self.start_controller_manager("/remap_a", [("ctrl", "active")], serve=False)
+        self.serve_list_controllers("/remap_b", [("ctrl", "active")])
+        self.serve_list_controllers("/remap_c", [("ctrl", "inactive")])
+        check_controllers_running(node, ["ctrl"], namespace="remap_a", timeout=1.0)
 
     def test_service_missing(self):
         self.start_controller_manager("/no_service", [("ctrl", "active")], serve=False)
@@ -122,13 +145,12 @@ class TestCheckControllersRunning(unittest.TestCase):
             "Could not contact service /no_service/controller_manager/list_controllers",
         ):
             check_controllers_running(self.node, ["ctrl"], namespace="no_service")
-        self.assertEqual(list(self.node.clients), [])
 
     def test_service_appears_after_timeout(self):
         # timeout bounds the polling only, the first call still waits for the service
         controllers = [("ctrl", "active")]
         self.start_controller_manager("/late_service", controllers, serve=False)
-        timer = threading.Timer(3.0, self.serve_list_controllers, ("/late_service", controllers))
+        timer = threading.Timer(1.5, self.serve_list_controllers, ("/late_service", controllers))
         timer.start()
         try:
             check_controllers_running(self.node, ["ctrl"], namespace="late_service", timeout=1.0)

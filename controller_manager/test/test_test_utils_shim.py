@@ -67,8 +67,51 @@ class TestTestUtilsShim(unittest.TestCase):
         self.assertEqual(sorted(controller_manager.test_utils.__all__), sorted(SIGNATURES))
         for name, signature in SIGNATURES.items():
             function = getattr(controller_manager.test_utils, name)
-            self.assertIs(function, getattr(controller_manager_testing.test_utils, name))
+            # check_controllers_running is wrapped to keep raising ServiceNotFoundError
+            if name != "check_controllers_running":
+                self.assertIs(function, getattr(controller_manager_testing.test_utils, name))
             self.assertEqual(str(inspect.signature(function)), signature)
+
+    def unreachable_node(self):
+        node = mock.Mock()
+        node.get_node_names_and_namespaces.return_value = [("ctrl", "/")]
+        node.resolve_service_name.return_value = "/controller_manager/list_controllers"
+        client = node.create_client.return_value
+        client.srv_name = "/controller_manager/list_controllers"
+        client.service_is_ready.return_value = False
+        client.wait_for_service.return_value = False
+        return node
+
+    def test_unreachable_service_raises_service_not_found_error(self):
+        from controller_manager.controller_manager_services import ServiceNotFoundError
+
+        with self.assertWarns(FutureWarning):
+            import controller_manager.test_utils
+        # goes through the real controller_manager_testing code, so its message is pinned
+        with self.assertRaisesRegex(
+            ServiceNotFoundError,
+            "^Could not contact service /controller_manager/list_controllers$",
+        ):
+            controller_manager.test_utils.check_controllers_running(
+                self.unreachable_node(), ["ctrl"]
+            )
+        with self.assertRaises(RuntimeError):
+            controller_manager_testing.test_utils.check_controllers_running(
+                self.unreachable_node(), ["ctrl"]
+            )
+
+    def test_other_runtime_errors_are_not_converted(self):
+        with self.assertWarns(FutureWarning):
+            import controller_manager.test_utils
+        error = RuntimeError("Could not successfully call service x after 3 attempts.")
+        with mock.patch.object(
+            controller_manager_testing.test_utils, "_list_controllers", side_effect=error
+        ):
+            with self.assertRaises(RuntimeError) as raised:
+                controller_manager.test_utils.check_controllers_running(
+                    self.unreachable_node(), ["ctrl"]
+                )
+        self.assertIs(raised.exception, error)
 
     def test_hint_when_controller_manager_testing_is_not_installed(self):
         with mock.patch.dict(sys.modules), mock.patch.object(

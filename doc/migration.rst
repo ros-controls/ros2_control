@@ -219,7 +219,8 @@ controller_manager
     from controller_manager_testing.test_utils import check_controllers_running, check_node_running
 
   Packages that import ``launch_testing_ros`` themselves, e.g., for ``WaitForTopics``, have to declare ``<test_depend>launch_testing_ros</test_depend>``.
-  If the ``list_controllers`` service cannot be reached, ``check_controllers_running`` now raises a ``RuntimeError`` instead of ``ServiceNotFoundError``.
+  If the ``list_controllers`` service cannot be reached, ``check_controllers_running`` from ``controller_manager_testing.test_utils`` raises a ``RuntimeError``,
+  as ``ServiceNotFoundError`` is defined in ``controller_manager``. ``controller_manager.test_utils`` still raises ``ServiceNotFoundError``.
 
 hardware_interface
 ******************

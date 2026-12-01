@@ -32,9 +32,11 @@
 
 import warnings
 
+from controller_manager.controller_manager_services import ServiceNotFoundError
+
 try:
     from controller_manager_testing.test_utils import (
-        check_controllers_running,
+        check_controllers_running as _check_controllers_running,
         check_if_js_published,
         check_node_running,
     )
@@ -47,6 +49,24 @@ except ModuleNotFoundError as e:
         "from controller_manager_testing.test_utils",
         name=e.name,
     ) from e
+
+
+def check_controllers_running(node, cnames, namespace="", state="active", timeout=10.0):
+    """
+    Check if the specified controllers are running, see ``controller_manager_testing.test_utils``.
+
+    Raises:
+      AssertionError: If any of the specified controllers are not found or not in the desired state within the timeout period.
+      ServiceNotFoundError: If the list_controllers service of the controller manager cannot be reached.
+      RuntimeError: If the list_controllers service does not respond.
+    """
+    try:
+        return _check_controllers_running(node, cnames, namespace, state, timeout)
+    except RuntimeError as e:
+        if str(e).startswith("Could not contact service"):
+            raise ServiceNotFoundError(str(e)) from e
+        raise
+
 
 __all__ = ["check_controllers_running", "check_if_js_published", "check_node_running"]
 
