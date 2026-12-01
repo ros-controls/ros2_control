@@ -75,14 +75,8 @@ def check_controllers_running(node, cnames, namespace="", state="active", timeou
     found = {cname: False for cname in cnames}  # Define 'found' as a dictionary
     start = time.time()
     # namespace is either "/" (empty) or "/ns" if set
-    if namespace:
-        namespace_api = namespace
-        if not namespace_api.startswith("/"):
-            namespace_api = "/" + namespace_api
-        if namespace.endswith("/"):
-            namespace_api = namespace_api[:-1]
-    else:
-        namespace_api = "/"
+    # Use strip to handle both empty string and "/" correctly, always resulting in absolute namespace
+    namespace_api = "/" + namespace.strip("/")
 
     while time.time() - start < timeout and not all(found.values()):
         node_names_namespaces = node.get_node_names_and_namespaces()
@@ -96,16 +90,10 @@ def check_controllers_running(node, cnames, namespace="", state="active", timeou
 
     found = {cname: False for cname in cnames}  # Define 'found' as a dictionary
     start = time.time()
-    # namespace is either "/" (empty) or "/ns" if set
-    if not namespace:
-        cm = "controller_manager"
-    else:
-        if namespace.endswith("/"):
-            cm = namespace + "controller_manager"
-        else:
-            cm = namespace + "/controller_manager"
+    # Build absolute service name from namespace_api to avoid resolving against test node's namespace
+    cm_service = namespace_api.rstrip("/") + "/controller_manager"
     while time.time() - start < timeout and not all(found.values()):
-        controllers = list_controllers(node, cm, 5.0).controller
+        controllers = list_controllers(node, cm_service, 5.0).controller
         assert controllers, "No controllers found!"
         for c in controllers:
             for cname in cnames:
