@@ -16,6 +16,7 @@
 
 #include <gmock/gmock.h>
 #include <memory>
+#include <stdexcept>
 
 #include "lifecycle_msgs/msg/state.hpp"
 #include "rclcpp/executor_options.hpp"
@@ -40,6 +41,7 @@ TEST(TestableControllerInterface, init)
   ASSERT_THROW(controller.get_node(), std::runtime_error);
   ASSERT_THROW(const_controller.get_node(), std::runtime_error);
   ASSERT_THROW(controller.get_state(), std::runtime_error);
+  ASSERT_THROW(controller.get_lifecycle_id(), std::runtime_error);
 
   // initialize, create node
   ASSERT_EQ(controller.init(TEST_CONTROLLER_NAME), controller_interface::return_type::OK);
@@ -166,6 +168,75 @@ TEST(TestableControllerInterface, default_returns_for_chainable_controllers_meth
   EXPECT_FALSE(controller.is_in_chained_mode());
   EXPECT_FALSE(controller.set_chained_mode(false));
   EXPECT_FALSE(controller.is_in_chained_mode());
+
+  rclcpp::shutdown();
+}
+
+class LifecycleIdTestController : public TestableControllerInterface
+{
+public:
+  controller_interface::CallbackReturn on_configure(
+    const rclcpp_lifecycle::State & /*previous_state*/) override
+  {
+    if (throw_on_configure)
+    {
+      throw std::runtime_error("configure failed");
+    }
+    return controller_interface::CallbackReturn::SUCCESS;
+  }
+
+  controller_interface::CallbackReturn on_activate(
+    const rclcpp_lifecycle::State & /*previous_state*/) override
+  {
+    return activate_return;
+  }
+
+  bool throw_on_configure = false;
+  controller_interface::CallbackReturn activate_return =
+    controller_interface::CallbackReturn::SUCCESS;
+};
+
+TEST(TestableControllerInterface, lifecycle_id_follows_transitions)
+{
+  char const * const argv[] = {""};
+  int argc = arrlen(argv);
+  rclcpp::init(argc, argv);
+
+  LifecycleIdTestController controller;
+  ASSERT_EQ(controller.init(TEST_CONTROLLER_NAME), controller_interface::return_type::OK);
+
+  const auto expect_state = [&controller](uint8_t expected_id)
+  {
+    EXPECT_EQ(controller.get_state().id(), expected_id);
+    EXPECT_EQ(controller.get_lifecycle_id(), expected_id);
+  };
+  expect_state(lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+
+  // an exception is an ERROR: on_error succeeds by default and goes back to unconfigured
+  controller.throw_on_configure = true;
+  controller.configure();
+  expect_state(lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+
+  controller.throw_on_configure = false;
+  controller.configure();
+  expect_state(lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+
+  controller.activate_return = controller_interface::CallbackReturn::FAILURE;
+  controller.get_node()->activate();
+  expect_state(lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+
+  controller.activate_return = controller_interface::CallbackReturn::SUCCESS;
+  controller.get_node()->activate();
+  expect_state(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+
+  controller.get_node()->deactivate();
+  expect_state(lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+
+  controller.get_node()->cleanup();
+  expect_state(lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+
+  controller.get_node()->shutdown();
+  expect_state(lifecycle_msgs::msg::State::PRIMARY_STATE_FINALIZED);
 
   rclcpp::shutdown();
 }
