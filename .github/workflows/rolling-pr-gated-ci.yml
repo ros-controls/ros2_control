@@ -11,6 +11,7 @@ on:
       - '**.cpp'
       - '**.py'
       - '**.yaml'
+      - '!.pre-commit-config.yaml'
       - '.github/workflows/*.yml'
       - '**/package.xml'
       - '**/CMakeLists.txt'
