@@ -10,6 +10,7 @@ on:
       - '**.cpp'
       - '**.py'
       - '**.yaml'
+      - '!.pre-commit-config.yaml'
       - '.github/workflows/humble-rhel-binary-build.yml'
       - '**/package.xml'
       - '**/CMakeLists.txt'
