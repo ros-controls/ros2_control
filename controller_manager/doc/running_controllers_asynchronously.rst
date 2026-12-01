@@ -95,7 +95,7 @@ components (see :ref:`asynchronous_components`). When a controller is configured
 asynchronously, the controller interface creates an async handler during the controller's
 configuration phase and binds it to the controller's ``update()`` method. The async
 handler thread is created with either the same thread priority as the controller manager
-or the priority specified by the ``thread_priority`` parameter.
+or the priority specified by the ``async_parameters.thread_priority`` parameter.
 
 When triggered by the controller manager, the async handler checks whether the previous
 trigger has completed and then calls the ``update()`` method. If the previous ``update()``

@@ -156,6 +156,7 @@ ControllerInterfaceBase
 -----------------------
 
 * ``auto_declare()`` is deprecated (`#3782 <https://github.com/ros-controls/ros2_control/pull/3782>`__). Declare the controller's parameters with `generate_parameter_library <https://github.com/ros-tooling/generate_parameter_library>`__, or call ``get_node()->declare_parameter()`` directly. Unlike ``auto_declare()``, ``declare_parameter()`` throws if the parameter is already declared.
+* The deprecated ``thread_priority`` controller parameter is removed (`#3782 <https://github.com/ros-controls/ros2_control/pull/3782>`__). Set ``async_parameters.thread_priority`` instead.
 
 controller_manager
 ******************
