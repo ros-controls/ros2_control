@@ -60,6 +60,9 @@ Alternatives to the standard kernel include
 Though installing a realtime-kernel will definitely get the best results when it comes to low
 jitter, using a lowlatency kernel can improve things a lot with being really easy to install.
 
+.. note::
+  Avoid using the ``get_state()`` method of a controller in the real-time control loop, it is neither real-time safe nor thread-safe on Humble. Use ``get_lifecycle_id()`` instead.
+
 Subscribers
 -----------
 
