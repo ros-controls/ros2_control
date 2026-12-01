@@ -4,7 +4,7 @@ name: Jazzy Windows Semi-Binary Build
 
 on:
   workflow_dispatch:
-  push:
+  pull_request: &event
     branches:
       - jazzy
     paths:
@@ -21,6 +21,7 @@ on:
       - '**.msg'
       - '**.srv'
       - '**.xml'
+  push: *event
 
 concurrency:
   # PR runs share a group per PR, so a new push cancels the superseded run.
