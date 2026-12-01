@@ -14,6 +14,7 @@ on:
       - '**.svg'
       - '**.yml'
       - '**.yaml'
+      - '!.pre-commit-config.yaml'
       - '!.github/**' # exclude yaml files in .github directory
       - '.github/workflows/rolling-check-docs.yml'
 
