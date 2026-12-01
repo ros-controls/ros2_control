@@ -12,10 +12,11 @@
 // See the License for the specific language governing permissions and
 // limitations under the License.
 
-#include <gmock/gmock.h>
+// before any include: gmock pulls in <cmath>, and MSVC defines M_PI only on first inclusion
 #ifndef _USE_MATH_DEFINES
 #define _USE_MATH_DEFINES
 #endif
+#include <gmock/gmock.h>
 #include <cmath>
 #include <string>
 
