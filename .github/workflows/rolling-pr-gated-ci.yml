@@ -165,7 +165,7 @@ jobs:
   binary-windows:
     needs: [pre_commit_rolling, pre_commit_lyrical]
     if: ${{ always() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
-    uses: ros-controls/ros2_control_ci/.github/workflows/reusable-ros-tooling-win-build.yml@robostack-windows
+    uses: ros-controls/ros2_control_ci/.github/workflows/reusable-ros-tooling-win-build.yml@master
     with:
       ros_distro: rolling
       upstream_workspace: ros2_control.rolling.repos
