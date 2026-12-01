@@ -480,13 +480,13 @@ TEST_F(TestControllerManagerConcurrentStateAccess, configure_controller_while_st
     test_controller::TEST_CONTROLLER_CLASS_NAME);
 
   std::atomic_bool stop{false};
-  // emulates the controller_manager's update loop querying the controller state
+  // the real-time loop, running without sleep to maximize the overlap with the transitions
   std::thread state_reader(
     [&]()
     {
       while (!stop)
       {
-        test_controller->get_state().id();
+        cm_->update(time_, rclcpp::Duration::from_seconds(0.01));
       }
     });
 
