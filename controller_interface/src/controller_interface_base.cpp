@@ -111,7 +111,6 @@ return_type ControllerInterfaceBase::init(
 
   try
   {
-    // declares update_rate, is_async and thread_priority on the controller node
     impl_->param_listener_ =
       std::make_shared<controller_interface_base::ParamListener>(impl_->node_);
     // GPL defaults are static: report the controller manager's rate unless the user set one
