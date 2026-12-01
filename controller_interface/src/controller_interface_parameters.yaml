@@ -9,8 +9,3 @@ controller_interface_base:
     default_value: false,
     description: "If set to ``true``, the controller runs its ``update()`` method asynchronously in its own thread, configured via the ``async_parameters`` namespace. Read during the configure transition.",
   }
-  thread_priority: {
-    type: int,
-    default_value: -100,
-    description: "Deprecated, use ``async_parameters.thread_priority`` instead. Priority (0-99) of the async thread; values outside this range are ignored.",
-  }

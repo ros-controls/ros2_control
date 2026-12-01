@@ -63,6 +63,8 @@ TEST(TestableControllerInterface, init)
   ASSERT_EQ(controller.get_update_rate(), 10u);
   // and so is the parameter reported to `ros2 param get`
   ASSERT_EQ(controller.get_node()->get_parameter("update_rate").as_int(), 10);
+  // the removed top-level thread_priority is replaced by async_parameters.thread_priority
+  EXPECT_FALSE(controller.get_node()->has_parameter("thread_priority"));
 
   // Even after configure is 10
   controller.configure();
