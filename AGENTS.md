@@ -27,8 +27,8 @@ The user is the author; you help.
   checkout; hallucinated symbols get PRs closed.
 - **The user writes PR titles, descriptions, issues and replies by hand.** Don't draft
   them; give plain facts: files changed, why, commands run, results, open questions.
-- **Never take part in discussions** on GitHub or Discourse, through any account.
-  Explaining or translating for the user is fine.
+- **Never take part in discussions** on GitHub or Discourse, through any account,
+  unless a maintainer configured you to. Explaining or translating for the user is fine.
 - **No AI credits in commits or code**: no `Assisted-by:`, `Generated-by:` or AI
   `Co-authored-by:` trailers, no tool or model names. The user discloses AI use in the
   PR template's "Did you use Generative AI?" section.
@@ -50,9 +50,12 @@ hardware `read()`/`write()` run in the RT loop. In them:
 - No allocation, container resizing, string building or throwing.
 - No blocking: long-held mutexes, service calls, I/O, sleeps, yield loops.
 - No unthrottled logging; use `RCLCPP_*_THROTTLE`.
-- Share data via `realtime_tools::RealtimeThreadSafeBox`.
+- Share data with the RT loop as the
+  [realtime_tools guide](https://github.com/ros-controls/realtime_tools/blob/master/doc/index.rst)
+  says.
 
-Allocate and validate in `on_configure`/`on_activate`. Unsure if code is RT? Say so.
+Allocate and validate in `on_configure`. `on_activate` can run in the RT loop, so keep
+it allocation-free. Unsure if code is RT? Say so.
 
 ## API and ABI
 
@@ -83,10 +86,12 @@ Pick the environment in this order, and tell the user which one you used:
 export ROS_DISTRO=<distro>
 docker run --rm -it -v ros2_control_ws_${ROS_DISTRO}:/ws -v "$PWD":/ws/src/ros2_control \
   -w /ws ghcr.io/ros-controls/ros:${ROS_DISTRO}-ubuntu-testing bash
+apt-get update && rosdep install --from-paths src -y -i
+
 # Local: source /opt/ros/<distro>/setup.bash, then work in ~/ws with the repo in ~/ws/src
+sudo apt-get update && rosdep install --from-paths src -y -i
 
 # Both, from the workspace root:
-apt-get update && rosdep install --from-paths src -y -i
 colcon build --packages-up-to <package_name> \
   --cmake-args -DROS2_CONTROL_STRICT_TIMING_TESTS=OFF
 colcon test --packages-select <package_name>
@@ -102,8 +107,8 @@ vcs import src < src/ros2_control/ros2_control.${ROS_DISTRO}.repos
 
 `STRICT_TIMING_TESTS=OFF` matches CI; timing tests are unreliable on loaded machines.
 Not done until affected packages build and tests pass. Concurrency fixes need a test
-that fails under ThreadSanitizer before the fix. Don't fix flakes with sleeps or
-looser tolerances.
+that reproduces the race or deadlock and cannot hang CI. Don't fix flakes with sleeps
+or looser tolerances.
 
 ## Pre-commit
 
@@ -127,11 +132,11 @@ pre-commit run -a
 
 - PRs are opened against `master`, from the user's fork.
 - PRs need to follow the provided PR template.
-- Every PR references an issue (`Fixes #<issue>`). No issue, no PR.
 - Before they write the body, hand over the facts from the branch so they can fill in the
   [PR template](https://github.com/ros-controls/.github/blob/master/.github/pull_request_template.md),
   including which TODOs you actually completed.
-- Never comment on, edit or close PRs or issues; that is participating in the
-  discussion. Pushing code fixes to the branch is fine.
+- Unless a maintainer configured you to, never comment on, edit or close PRs or
+  issues; that is participating in the discussion. Pushing code fixes to the branch
+  is fine.
 - If asked about CI, fix code failures on the branch.
   Report known or unrelated flakes instead of chasing them.
