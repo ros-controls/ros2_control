@@ -75,7 +75,6 @@ class TestTestUtilsShim(unittest.TestCase):
     def unreachable_node(self):
         node = mock.Mock()
         node.get_node_names_and_namespaces.return_value = [("ctrl", "/")]
-        node.resolve_service_name.return_value = "/controller_manager/list_controllers"
         client = node.create_client.return_value
         client.srv_name = "/controller_manager/list_controllers"
         client.service_is_ready.return_value = False

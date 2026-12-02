@@ -29,12 +29,15 @@
 # Author: Christoph Froehlich
 
 import unittest
+from unittest import mock
 from sensor_msgs.msg import JointState
 
 import rclpy
 from controller_manager_testing.test_utils import (
+    check_controllers_running,
     check_if_js_published,
 )
+from controller_manager_msgs.msg import ControllerState
 import threading
 
 
@@ -75,3 +78,32 @@ class TestFixture(unittest.TestCase):
 
     # Note: The other helpers are tested in test_check_controllers_running.py and in
     # controller_manager/test/test_ros2_control_node_launch.py
+
+
+class TestCheckControllersRunningNamespace(unittest.TestCase):
+    """Namespace handling of check_controllers_running, without a running controller manager."""
+
+    def _check(self, namespace, graph_ns):
+        node = mock.Mock()
+        node.get_node_names_and_namespaces.return_value = [("ctrl", graph_ns)]
+        response = mock.Mock(controller=[ControllerState(name="ctrl", state="active")])
+        with mock.patch(
+            "controller_manager_testing.test_utils._list_controllers", return_value=response
+        ):
+            check_controllers_running(node, ["ctrl"], namespace=namespace, timeout=0.5)
+        return node.create_client.call_args.args[1]
+
+    def test_empty_namespace(self):
+        self.assertEqual(self._check("", "/"), "/controller_manager/list_controllers")
+
+    def test_root_namespace(self):
+        # "/" must match the root namespace in the graph, not be stripped to ""
+        self.assertEqual(self._check("/", "/"), "/controller_manager/list_controllers")
+
+    def test_named_namespace_is_absolute(self):
+        # A relative name would be resolved against the test node's namespace, not the target one
+        for namespace in ["robot", "/robot", "robot/", "/robot/"]:
+            with self.subTest(namespace=namespace):
+                self.assertEqual(
+                    self._check(namespace, "/robot"), "/robot/controller_manager/list_controllers"
+                )

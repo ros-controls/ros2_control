@@ -111,14 +111,8 @@ def check_controllers_running(node, cnames, namespace="", state="active", timeou
     found = {cname: False for cname in cnames}  # Define 'found' as a dictionary
     start = time.time()
     # namespace is either "/" (empty) or "/ns" if set
-    if namespace:
-        namespace_api = namespace
-        if not namespace_api.startswith("/"):
-            namespace_api = "/" + namespace_api
-        if namespace.endswith("/"):
-            namespace_api = namespace_api[:-1]
-    else:
-        namespace_api = "/"
+    # Use strip to handle both empty string and "/" correctly, always resulting in absolute namespace
+    namespace_api = "/" + namespace.strip("/")
 
     while time.time() - start < timeout and not all(found.values()):
         node_names_namespaces = node.get_node_names_and_namespaces()
@@ -132,18 +126,10 @@ def check_controllers_running(node, cnames, namespace="", state="active", timeou
 
     found = {cname: False for cname in cnames}  # Define 'found' as a dictionary
     start = time.time()
-    # namespace is either "/" (empty) or "/ns" if set
-    if not namespace:
-        cm = "controller_manager"
-    else:
-        if namespace.endswith("/"):
-            cm = namespace + "controller_manager"
-        else:
-            cm = namespace + "/controller_manager"
-    # only expand the name: create_client applies the remapping rules
-    client = _get_client(
-        node, node.resolve_service_name(f"{cm}/list_controllers", only_expand=True)
-    )
+    # Build absolute service name from namespace_api to avoid resolving against test node's namespace
+    cm_service = namespace_api.rstrip("/") + "/controller_manager"
+    # the name is absolute, so there is nothing to expand; create_client applies the remapping rules
+    client = _get_client(node, f"{cm_service}/list_controllers")
     while time.time() - start < timeout and not all(found.values()):
         controllers = _list_controllers(node, client).controller
         assert controllers, "No controllers found!"
