@@ -13,5 +13,5 @@ controller_interface_base:
     type: string,
     default_value: "",
     read_only: true,
-    description: "The controller plugin type, e.g., ``joint_state_broadcaster/JointStateBroadcaster``. The spawner reads it from the controller's section of the parameter file and sets it on the controller manager as ``<controller_name>.type``. The controller itself does not use it; it is declared so the parameter file can be documented and validated.",
+    description: "The controller plugin type, e.g., ``joint_state_broadcaster/JointStateBroadcaster``. The spawner reads it from the controller's section of the parameter file and sets it on the controller manager as ``<controller_name>.type``. It is empty unless set in the controller's own section of the parameter file. The controller itself does not use it; it is declared so the parameter file can be documented and validated.",
   }
