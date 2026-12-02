@@ -20,6 +20,8 @@ The user is the author; you help.
 - **Keep all text short.** Plain, direct sentences. Say what changed and why, not how;
   the code shows how. No filler, no restating the obvious, no headings or lists for a
   few lines. Maintainer time is finite.
+- **No narration.** Don't narrate your steps, and don't write comments that say what
+  the code does. Comment only a non-obvious why.
 - **The user must understand and defend every line.** Explain non-obvious choices,
   flag uncertainty, prefer simple solutions.
 - **The user verifies it works.** Tell them what to run and check. Never present
