@@ -33,10 +33,9 @@
 #include "hardware_interface/types/statistic_data.hpp"
 #if !defined(_WIN32) && !defined(__APPLE__)
 #include "realtime_tools/mutex.hpp"
-#define DEFAULT_MUTEX realtime_tools::prio_inherit_mutex
-#else
-#define DEFAULT_MUTEX std::mutex
 #endif
+/// Use std::mutex for cross-platform consistency (avoids macro redefinition warning on macOS)
+using DEFAULT_MUTEX = std::mutex;
 
 namespace ros2_control
 {
