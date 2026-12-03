@@ -18,10 +18,13 @@
 #include <cmath>
 #include <cstddef>
 #include <limits>
+#include <mutex>
 #include <random>
+#include <type_traits>
 #include <vector>
 
 #include "hardware_interface/types/statistics_types.hpp"
+#include "realtime_tools/realtime_thread_safe_box.hpp"
 
 using ros2_control::TimeWindowStatistics;
 
@@ -204,4 +207,13 @@ TEST(TestTimeWindowStatistics, reset_and_set_duration_clear_the_window)
   stats.set_window_duration(2.0);
   expect_nan_statistics(stats.get_statistics());
   EXPECT_DOUBLE_EQ(stats.get_window_duration(), 2.0);
+}
+
+TEST(TestTimeWindowStatistics, statistics_mutex_type)
+{
+#if !defined(_WIN32) && !defined(__APPLE__)
+  static_assert(std::is_same_v<ros2_control::StatisticsMutex, realtime_tools::prio_inherit_mutex>);
+#else
+  static_assert(std::is_same_v<ros2_control::StatisticsMutex, std::mutex>);
+#endif
 }
