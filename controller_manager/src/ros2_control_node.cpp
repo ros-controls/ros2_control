@@ -15,7 +15,6 @@
 #include <fmt/format.h>
 #include <fmt/ranges.h>
 
-#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstring>
@@ -139,15 +138,14 @@ int main(int argc, char ** argv)
     {
       RCLCPP_ERROR(cm->get_logger(), "%s", cpu_check.second.c_str());
       rclcpp::shutdown();
-      return 1;
+      return 0;
     }
     RCLCPP_WARN_EXPRESSION(
       cm->get_logger(), !cpu_check.second.empty(), "%s", cpu_check.second.c_str());
   }
 
-  std::atomic<int> exit_code{0};
   std::thread cm_thread(
-    [cm, thread_priority, timing_config, cpu_affinity, require_realtime_cores, &exit_code]()
+    [cm, thread_priority, timing_config, cpu_affinity, require_realtime_cores]()
     {
       if (!cpu_affinity.empty())
       {
@@ -163,7 +161,6 @@ int main(int argc, char ** argv)
           RCLCPP_ERROR(
             cm->get_logger(), "Unable to pin the control loop to the real-time cores: '%s'",
             affinity_result.second.c_str());
-          exit_code = 1;
           rclcpp::shutdown();
           return;
         }
@@ -236,5 +233,5 @@ int main(int argc, char ** argv)
   executor->spin();
   cm_thread.join();
   rclcpp::shutdown();
-  return exit_code;
+  return 0;
 }
