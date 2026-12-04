@@ -56,6 +56,10 @@ ros2controlcli
 * Added CLI support for invoking controller cleanup. (`#2414 <https://github.com/ros-controls/ros2_control/pull/2414>`__)
 * Add option ``--all-inactive`` to ``unload_controller`` verb. (`#3466 <https://github.com/ros-controls/ros2_control/pull/3466>`__)
 
+rqt_controller_manager
+**********************
+* Service calls no longer block the GUI. A controller manager that stops responding is deselected automatically, and failed context-menu actions are logged instead of freezing the GUI. (`#3732 <https://github.com/ros-controls/ros2_control/pull/3732>`__)
+
 transmission_interface
 **********************
 * The ``simple_transmission`` and ``differential_transmission`` now also support the ``force`` interface (`#2588 <https://github.com/ros-controls/ros2_control/pull/2588>`_).
