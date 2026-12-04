@@ -2038,6 +2038,67 @@ TEST_F(TestComponentParser, successfully_parse_valid_sdf)
   EXPECT_EQ(hardware_info.joints[1].state_interfaces[1].name, HW_IF_POSITION);
 }
 
+TEST_F(TestComponentParser, sdf_parse_failure_hints_at_sdformat_urdf)
+{
+  const std::string sdf_model_without_links =
+    R"(
+<sdf version="1.8">
+  <model name="my_robot">
+    <ros2_control name="GazeboSimSystem" type="system">
+      <hardware>
+        <plugin>gz_ros2_control/GazeboSimSystem</plugin>
+      </hardware>
+      <joint name="left_wheel_joint">
+        <command_interface name="velocity"/>
+        <state_interface name="velocity"/>
+      </joint>
+    </ros2_control>
+  </model>
+</sdf>
+)";
+
+  try
+  {
+    parse_control_resources_from_urdf(sdf_model_without_links);
+    FAIL() << "Should have thrown std::runtime_error";
+  }
+  catch (const std::runtime_error & e)
+  {
+    EXPECT_THAT(std::string(e.what()), HasSubstr("Failed to parse URDF file"));
+    EXPECT_THAT(std::string(e.what()), HasSubstr("<sdf>"));
+    EXPECT_THAT(std::string(e.what()), HasSubstr("sdformat_urdf"));
+  }
+}
+
+TEST_F(TestComponentParser, urdf_parse_failure_does_not_hint_at_sdformat_urdf)
+{
+  const std::string urdf_robot_without_name =
+    R"(
+<robot>
+  <ros2_control name="MockSystem" type="system">
+    <hardware>
+      <plugin>mock_components/GenericSystem</plugin>
+    </hardware>
+    <joint name="joint1">
+      <command_interface name="position"/>
+      <state_interface name="position"/>
+    </joint>
+  </ros2_control>
+</robot>
+)";
+
+  try
+  {
+    parse_control_resources_from_urdf(urdf_robot_without_name);
+    FAIL() << "Should have thrown std::runtime_error";
+  }
+  catch (const std::runtime_error & e)
+  {
+    EXPECT_THAT(std::string(e.what()), HasSubstr("Failed to parse URDF file"));
+    EXPECT_THAT(std::string(e.what()), Not(HasSubstr("sdformat_urdf")));
+  }
+}
+
 TEST_F(TestComponentParser, successfully_parse_urdf_with_int64_and_uint64_data_types)
 {
   const std::string urdf_to_test = std::string(ros2_control_test_assets::urdf_head) +
