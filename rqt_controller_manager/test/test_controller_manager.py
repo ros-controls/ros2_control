@@ -322,6 +322,18 @@ def test_long_action_does_not_deselect_controller_manager(plugin, cm):
     assert not deselected(plugin)
 
 
+def test_timed_out_action_allows_deselecting_controller_manager(plugin, cm):
+    select_and_wait(plugin, "/fake_controller_manager")
+    plugin._action_timeout = 2 * TIMEOUT
+    # Never released, so the action times out and the periodic updates keep failing
+    cm.configure_release = threading.Event()
+    plugin._call_steps([_name_step(ConfigureController, "configure_controller", "unloaded_ctrl")])
+    assert plugin._actions_pending == 1
+
+    assert wait_for(lambda: plugin._actions_pending == 0, timeout=4 * TIMEOUT)
+    assert wait_for(lambda: deselected(plugin), timeout=4 * TIMEOUT)
+
+
 def test_steps_wait_for_service_to_become_ready(plugin, cm):
     select_and_wait(plugin, "/fake_controller_manager")
     plugin._call_steps([_name_step(UnloadController, "unload_controller", "ctrl")])
