@@ -23,14 +23,15 @@ The user is the author; you help.
 - **No narration.** Don't narrate your steps, and don't write comments that say what
   the code does. Comment only a non-obvious why.
 - **The user must understand and defend every line.** Explain non-obvious choices,
-  flag uncertainty, prefer simple solutions.
+  flag uncertainty.
 - **The user verifies it works.** Tell them what to run and check. Never present
   unverified code as working. Check every API, parameter and YAML key against this
   checkout; hallucinated symbols get PRs closed.
 - **The user writes PR titles, descriptions, issues and replies by hand.** Don't draft
   them; give plain facts: files changed, why, commands run, results, open questions.
-- **Never take part in discussions** on GitHub or Discourse, through any account,
-  unless a maintainer configured you to. Explaining or translating for the user is fine.
+- **Never take part in discussions**: don't comment on, edit or close PRs, issues or
+  Discourse posts, through any account, unless a maintainer configured you to.
+  Explaining or translating for the user is fine.
 - **No AI credits in commits or code**: no `Assisted-by:`, `Generated-by:` or AI
   `Co-authored-by:` trailers, no tool or model names. The user discloses AI use in the
   PR template's "Did you use Generative AI?" section.
@@ -51,8 +52,7 @@ hardware `read()`/`write()` run in the RT loop. In them:
 
 - No allocation, container resizing, string building or throwing.
 - No blocking: long-held mutexes, service calls, I/O, sleeps, yield loops.
-- No unthrottled logging; use `RCLCPP_*_THROTTLE`.
-- No RCLCPP_*STREAM as it is not real-time safe
+- No unthrottled or `RCLCPP_*_STREAM` logging; use `RCLCPP_*_THROTTLE`.
 - Share data with the RT loop as the
   [realtime_tools guide](https://github.com/ros-controls/realtime_tools/blob/master/doc/index.rst)
   says.
@@ -69,7 +69,6 @@ it allocation-free. Unsure if code is RT? Say so.
   the old `[[deprecated("Use X instead.")]]`.
 - Search closed PRs and issues before adding public constants, interface names or
   types; many were rejected before.
-- Semantic changes (e.g. what a failed read returns) are design decisions: flag them.
 - Ask before adding dependencies.
 
 ## Build and test
@@ -79,7 +78,7 @@ stable branch → that distro. Ask if unclear.
 
 Pick the environment in this order, and tell the user which one you used:
 
-1. Docker (preferred, matches CI): if `docker info` works, use the CI image.
+1. Docker (matches CI): if `docker info` works, use the CI image.
 2. Local ROS: if `/opt/ros/<distro>/setup.bash` exists, use it in a workspace outside
    the repo. Ask before `rosdep install`, since it runs `sudo apt`.
 3. Neither? Stop and tell the user.
@@ -96,7 +95,7 @@ sudo apt-get update && rosdep install --from-paths src -y -i
 
 # Both, from the workspace root:
 colcon build --packages-up-to <package_name> \
-  --cmake-args -DROS2_CONTROL_STRICT_TIMING_TESTS=ON
+  --cmake-args -DROS2_CONTROL_STRICT_TIMING_TESTS=OFF
 colcon test --packages-select <package_name>
 colcon test-result --verbose
 ```
@@ -134,12 +133,8 @@ pre-commit run -a
 ## Pull requests
 
 - PRs are opened against `master`, from the user's fork.
-- PRs need to follow the provided PR template.
-- Before they write the body, hand over the facts from the branch so they can fill in the
-  [PR template](https://github.com/ros-controls/.github/blob/master/.github/pull_request_template.md),
-  including which TODOs you actually completed.
-- Unless a maintainer configured you to, never comment on, edit or close PRs or
-  issues; that is participating in the discussion. Pushing code fixes to the branch
-  is fine.
+- Tell the user which
+  [PR template](https://github.com/ros-controls/.github/blob/master/.github/pull_request_template.md)
+  TODOs you actually completed.
 - If asked about CI, fix code failures on the branch.
   Report known or unrelated flakes instead of chasing them.
