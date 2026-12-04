@@ -29,13 +29,16 @@
 #include "libstatistics_collector/moving_average_statistics/types.hpp"
 #if !defined(_WIN32) && !defined(__APPLE__)
 #include "realtime_tools/mutex.hpp"
-#define DEFAULT_MUTEX realtime_tools::prio_inherit_mutex
-#else
-#define DEFAULT_MUTEX std::mutex
 #endif
 
 namespace ros2_control
 {
+/// Default mutex type used by statistics collectors.
+#if !defined(_WIN32) && !defined(__APPLE__)
+using StatisticsMutex = realtime_tools::prio_inherit_mutex;
+#else
+using StatisticsMutex = std::mutex;
+#endif
 /**
  *  A class for calculating moving average statistics. This operates in constant memory and constant
  * time. Note: reset() must be called manually in order to start a new measurement window.
@@ -64,7 +67,7 @@ public:
    */
   double get_average() const
   {
-    std::lock_guard<DEFAULT_MUTEX> lock(mutex_);
+    std::lock_guard<StatisticsMutex> lock(mutex_);
     return statistics_data_.average;
   }
 
@@ -75,7 +78,7 @@ public:
    */
   double get_max() const
   {
-    std::lock_guard<DEFAULT_MUTEX> lock(mutex_);
+    std::lock_guard<StatisticsMutex> lock(mutex_);
     return statistics_data_.max;
   }
 
@@ -86,7 +89,7 @@ public:
    */
   double get_min() const
   {
-    std::lock_guard<DEFAULT_MUTEX> lock(mutex_);
+    std::lock_guard<StatisticsMutex> lock(mutex_);
     return statistics_data_.min;
   }
 
@@ -103,7 +106,7 @@ public:
    */
   double get_standard_deviation() const
   {
-    std::lock_guard<DEFAULT_MUTEX> lock(mutex_);
+    std::lock_guard<StatisticsMutex> lock(mutex_);
     return statistics_data_.standard_deviation;
   }
 
@@ -117,13 +120,13 @@ public:
    */
   const StatisticData & get_statistics_const_ptr() const
   {
-    std::lock_guard<DEFAULT_MUTEX> lock(mutex_);
+    std::lock_guard<StatisticsMutex> lock(mutex_);
     return statistics_data_;
   }
 
   StatisticData get_statistics() const
   {
-    std::lock_guard<DEFAULT_MUTEX> lock(mutex_);
+    std::lock_guard<StatisticsMutex> lock(mutex_);
     return statistics_data_;
   }
 
@@ -135,13 +138,13 @@ public:
    */
   const double & get_current_measurement_const_ptr() const
   {
-    std::lock_guard<DEFAULT_MUTEX> lock(mutex_);
+    std::lock_guard<StatisticsMutex> lock(mutex_);
     return current_measurement_;
   }
 
   double get_current_measurement() const
   {
-    std::lock_guard<DEFAULT_MUTEX> lock(mutex_);
+    std::lock_guard<StatisticsMutex> lock(mutex_);
     return current_measurement_;
   }
 
@@ -150,7 +153,7 @@ public:
    */
   void reset()
   {
-    std::lock_guard<DEFAULT_MUTEX> lock(mutex_);
+    std::lock_guard<StatisticsMutex> lock(mutex_);
     statistics_data_.average = 0.0;
     statistics_data_.min = std::numeric_limits<double>::max();
     statistics_data_.max = std::numeric_limits<double>::lowest();
@@ -162,7 +165,7 @@ public:
 
   void reset_current_measurement()
   {
-    std::lock_guard<DEFAULT_MUTEX> lock(mutex_);
+    std::lock_guard<StatisticsMutex> lock(mutex_);
     current_measurement_ = 0.0;
   }
 
@@ -174,7 +177,7 @@ public:
    */
   void add_measurement(const double item)
   {
-    std::lock_guard<DEFAULT_MUTEX> guard{mutex_};
+    std::lock_guard<StatisticsMutex> guard{mutex_};
 
     current_measurement_ = item;
     if (std::isfinite(item))
@@ -201,12 +204,12 @@ public:
    */
   uint64_t get_count() const
   {
-    std::lock_guard<DEFAULT_MUTEX> lock(mutex_);
+    std::lock_guard<StatisticsMutex> lock(mutex_);
     return statistics_data_.sample_count;
   }
 
 private:
-  mutable DEFAULT_MUTEX mutex_;
+  mutable StatisticsMutex mutex_;
   StatisticData statistics_data_;
   double current_measurement_ = std::numeric_limits<double>::quiet_NaN();
   double sum_of_square_diff_from_mean_ = 0.0;
@@ -233,7 +236,7 @@ public:
    */
   void update_statistics(const std::shared_ptr<MovingAverageStatistics> & statistics)
   {
-    std::unique_lock<DEFAULT_MUTEX> lock(mutex_);
+    std::unique_lock<StatisticsMutex> lock(mutex_);
     if (statistics->get_count() > 0)
     {
       statistics_data_.average = statistics->get_average();
@@ -256,7 +259,7 @@ public:
    */
   void set_reset_statistics_sample_count(unsigned int reset_sample_count)
   {
-    std::unique_lock<DEFAULT_MUTEX> lock(mutex_);
+    std::unique_lock<StatisticsMutex> lock(mutex_);
     reset_statistics_sample_count_ = reset_sample_count;
   }
 
@@ -275,19 +278,19 @@ public:
    */
   const StatisticData & get_statistics() const
   {
-    std::unique_lock<DEFAULT_MUTEX> lock(mutex_);
+    std::unique_lock<StatisticsMutex> lock(mutex_);
     return statistics_data_;
   }
 
   const double & get_current_data() const
   {
-    std::unique_lock<DEFAULT_MUTEX> lock(mutex_);
+    std::unique_lock<StatisticsMutex> lock(mutex_);
     return current_data_;
   }
 
 private:
   /// Mutex to protect the statistics data
-  mutable DEFAULT_MUTEX mutex_;
+  mutable StatisticsMutex mutex_;
   /// Statistics data
   StatisticData statistics_data_;
   /// Current data value, used to calculate the statistics
