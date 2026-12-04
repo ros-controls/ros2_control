@@ -55,6 +55,16 @@ Parameters
 .. generate_parameter_library_default::
   ../src/controller_manager_parameters.yaml
 
+Controller Parameters
+^^^^^^^^^^^^^^^^^^^^^
+
+The following parameters are declared by ``controller_interface`` on the node of every controller,
+independent of whether it runs synchronously or :ref:`asynchronously <running_controllers_asynchronously>`.
+``update_rate`` and ``is_async`` are read during the configure transition; ``type`` is declared read-only for documentation and validation of the parameter file only.
+
+.. generate_parameter_library_details::
+  ../../controller_interface/src/controller_interface_parameters.yaml
+
 
 Determinism
 -----------
