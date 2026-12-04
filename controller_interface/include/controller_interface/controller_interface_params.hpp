@@ -54,6 +54,9 @@ struct ControllerInterfaceParams
 
   std::unordered_map<std::string, joint_limits::JointLimits> hard_joint_limits = {};
   std::unordered_map<std::string, joint_limits::SoftJointLimits> soft_joint_limits = {};
+
+  /// If true, the async thread may use CPU cores that are not reserved for real-time work.
+  bool allow_non_realtime_cores = false;
 };
 
 }  // namespace controller_interface

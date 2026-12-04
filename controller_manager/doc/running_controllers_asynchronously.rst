@@ -39,7 +39,10 @@ Additional thread parameters can be set under the ``async_parameters`` namespace
   ``update()``. The priority is an integer value between 0 and 99. If not set, the thread
   inherits the same priority as the controller manager thread.
 * ``cpu_affinity``: (optional) A list of CPU core IDs to pin the async thread to.
-  Default is an empty list, meaning the thread can run on any CPU core.
+  Default is an empty list. Then the thread is pinned to the reserved real-time cores of the system.
+  If the system has no reserved cores, the thread can run on any CPU core.
+  If the system has reserved cores, other cores are allowed only with the controller manager parameter
+  ``allow_non_realtime_cores``.
 
 .. note::
   The thread priority is only used when the controller runs asynchronously.

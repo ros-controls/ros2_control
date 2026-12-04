@@ -137,6 +137,7 @@ CallbackReturn HardwareComponentInterface::init(
     async_thread_params.scheduling_policy =
       realtime_tools::AsyncSchedulingPolicy(info_.async_params.scheduling_policy);
     async_thread_params.cpu_affinity_cores = info_.async_params.cpu_affinity_cores;
+    async_thread_params.allow_non_realtime_cores = params.allow_non_realtime_cores;
     async_thread_params.clock = params.clock;
     async_thread_params.logger = get_logger();
     async_thread_params.exec_rate = params.hardware_info.rw_rate;
