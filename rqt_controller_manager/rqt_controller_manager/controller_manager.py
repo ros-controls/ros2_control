@@ -266,9 +266,11 @@ class ControllerManager(Plugin):
     def _call_when_ready(self, client, request, on_done, deadline):
         if not self._is_alive(client):
             return
-        if not client.service_is_ready():
-            # A new client may need a moment to be matched with the service
-            if time.monotonic() >= deadline:
+        expired = time.monotonic() >= deadline
+        if expired or not client.service_is_ready():
+            # A new client may need a moment to be matched with the service. Once expired, the
+            # request is not sent, as the caller could not tell whether it was executed.
+            if expired:
                 on_done(None, ServiceNotFoundError(f"Could not contact service {client.srv_name}"))
             else:
                 self._start_single_shot(

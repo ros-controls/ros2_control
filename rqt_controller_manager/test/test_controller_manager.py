@@ -363,6 +363,20 @@ def test_late_response_after_timeout_is_ignored(plugin, cm, monkeypatch):
     assert isinstance(errors[0], TimeoutError)
 
 
+def test_expired_call_is_not_sent(plugin, cm):
+    select_and_wait(plugin, "/fake_controller_manager")
+    srv_name = "/fake_controller_manager/load_controller"
+    client = plugin._get_client(LoadController, srv_name)
+    assert wait_for(client.service_is_ready)
+    errors = []
+    plugin._call_service(
+        LoadController, srv_name, LoadController.Request(), lambda r, e: errors.append(e), 0.0
+    )
+
+    assert wait_for(lambda: errors)
+    assert not wait_for(lambda: cm.calls, timeout=2 * TIMEOUT)
+
+
 def test_steps_wait_for_service_to_become_ready(plugin, cm):
     select_and_wait(plugin, "/fake_controller_manager")
     plugin._call_steps([_name_step(UnloadController, "unload_controller", "ctrl")])
