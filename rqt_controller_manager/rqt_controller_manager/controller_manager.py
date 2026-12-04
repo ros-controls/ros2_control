@@ -277,12 +277,22 @@ class ControllerManager(Plugin):
                 )
             return
 
+        delivered = False
+
+        def deliver(response, error):
+            # A response taken right before the timeout cancelled the future turns it back into
+            # a finished one, so both the timeout and the response would be delivered
+            nonlocal delivered
+            if not delivered:
+                delivered = True
+                on_done(response, error)
+
         # The rqt executor spins the node, the response is handled in the GUI thread
         future = client.call_async(request)
-        future.add_done_callback(lambda f: self._service_done.emit(client, f, on_done))
+        future.add_done_callback(lambda f: self._service_done.emit(client, f, deliver))
         self._start_single_shot(
             max(0, int(1000.0 * (deadline - time.monotonic()))),
-            lambda: self._on_service_timeout(client, future, on_done),
+            lambda: self._on_service_timeout(client, future, deliver),
         )
 
     def _on_service_timeout(self, client, future, on_done):

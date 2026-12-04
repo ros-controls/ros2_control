@@ -337,6 +337,32 @@ def test_timed_out_action_allows_deselecting_controller_manager(plugin, cm):
     assert wait_for(lambda: deselected(plugin), timeout=4 * TIMEOUT)
 
 
+def test_late_response_after_timeout_is_ignored(plugin, cm, monkeypatch):
+    select_and_wait(plugin, "/fake_controller_manager")
+    cm.configure_release = threading.Event()
+    srv_name = "/fake_controller_manager/configure_controller"
+    client = plugin._get_client(ConfigureController, srv_name)
+    futures = []
+    call_async = client.call_async
+    monkeypatch.setattr(
+        client, "call_async", lambda request: futures.append(call_async(request)) or futures[-1]
+    )
+    errors = []
+
+    def on_done(response, error):
+        errors.append(error)
+        if isinstance(error, TimeoutError):
+            # A response taken by the executor right before the cancellation turns the
+            # cancelled future into a finished one
+            futures[0].set_result(ConfigureController.Response(ok=True))
+
+    plugin._call_service(ConfigureController, srv_name, ConfigureController.Request(), on_done)
+
+    assert wait_for(lambda: errors)
+    assert not wait_for(lambda: len(errors) > 1, timeout=2 * TIMEOUT)
+    assert isinstance(errors[0], TimeoutError)
+
+
 def test_steps_wait_for_service_to_become_ready(plugin, cm):
     select_and_wait(plugin, "/fake_controller_manager")
     plugin._call_steps([_name_step(UnloadController, "unload_controller", "ctrl")])
