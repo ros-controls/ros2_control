@@ -29,7 +29,7 @@ from controller_manager_msgs.srv import (  # noqa: E402
     LoadController,
     UnloadController,
 )
-from python_qt_binding.QtCore import QObject  # noqa: E402
+from python_qt_binding.QtCore import QObject, Qt  # noqa: E402
 from python_qt_binding.QtWidgets import QApplication  # noqa: E402
 from rclpy.executors import MultiThreadedExecutor  # noqa: E402
 from rclpy.parameter import Parameter  # noqa: E402
@@ -285,6 +285,11 @@ def test_rows_are_cleared_when_switching_controller_managers(plugin, cm):
 
 def test_ignores_responses_of_destroyed_clients(plugin, cm):
     select_and_wait(plugin, "/fake_controller_manager")
+    # Discovered beforehand, so the request is sent without processing Qt events
+    client = plugin._get_client(LoadController, "/fake_controller_manager/load_controller")
+    assert wait_for(client.service_is_ready)
+    completed = threading.Event()
+    plugin._service_done.connect(lambda *args: completed.set(), Qt.ConnectionType.DirectConnection)
     plugin._call_steps(
         [
             _name_step(LoadController, "load_controller", "unloaded_ctrl"),
@@ -292,10 +297,8 @@ def test_ignores_responses_of_destroyed_clients(plugin, cm):
         ]
     )
     # Let the load response arrive without handling it in the GUI thread
-    deadline = time.monotonic() + 5.0
-    while not cm.calls and time.monotonic() < deadline:
-        time.sleep(0.01)
-    time.sleep(0.2)
+    assert completed.wait(timeout=5.0)
+    assert cm.calls == [("load_controller", "unloaded_ctrl")]
 
     # Switching away and back drops the pending action, although the name matches again
     select(plugin, "/does_not_exist")
