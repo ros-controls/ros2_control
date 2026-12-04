@@ -52,6 +52,7 @@ hardware `read()`/`write()` run in the RT loop. In them:
 - No allocation, container resizing, string building or throwing.
 - No blocking: long-held mutexes, service calls, I/O, sleeps, yield loops.
 - No unthrottled logging; use `RCLCPP_*_THROTTLE`.
+- No RCLCPP_*STREAM as it is not real-time safe
 - Share data with the RT loop as the
   [realtime_tools guide](https://github.com/ros-controls/realtime_tools/blob/master/doc/index.rst)
   says.
@@ -95,7 +96,7 @@ sudo apt-get update && rosdep install --from-paths src -y -i
 
 # Both, from the workspace root:
 colcon build --packages-up-to <package_name> \
-  --cmake-args -DROS2_CONTROL_STRICT_TIMING_TESTS=OFF
+  --cmake-args -DROS2_CONTROL_STRICT_TIMING_TESTS=ON
 colcon test --packages-select <package_name>
 colcon test-result --verbose
 ```
