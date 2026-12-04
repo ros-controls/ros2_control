@@ -289,7 +289,11 @@ def test_ignores_responses_of_destroyed_clients(plugin, cm):
     client = plugin._get_client(LoadController, "/fake_controller_manager/load_controller")
     assert wait_for(client.service_is_ready)
     completed = threading.Event()
-    plugin._service_done.connect(lambda *args: completed.set(), Qt.ConnectionType.DirectConnection)
+    # The periodic updates emit it too
+    plugin._service_done.connect(
+        lambda done_client, *args: done_client is client and completed.set(),
+        Qt.ConnectionType.DirectConnection,
+    )
     plugin._call_steps(
         [
             _name_step(LoadController, "load_controller", "unloaded_ctrl"),
