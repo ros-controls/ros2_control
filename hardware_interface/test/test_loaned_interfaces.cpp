@@ -90,3 +90,12 @@ TEST(TestLoanedInterfaces, deleter_runs_with_alias)
   }
   EXPECT_TRUE(released);
 }
+
+TEST(TestLoanedInterfaces, alias_equal_to_handle_name_keeps_handle_prefix)
+{
+  // reference interfaces of chained controllers have a prefix without the joint name
+  auto handle = std::make_shared<CommandInterface>(make_description("pid", "joint1/effort"));
+  LoanedCommandInterface loan(handle, "pid/joint1/effort", nullptr);
+  EXPECT_EQ(loan.get_prefix_name(), "pid");
+  EXPECT_EQ(loan.get_interface_name(), "joint1/effort");
+}

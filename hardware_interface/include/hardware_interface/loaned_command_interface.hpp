@@ -50,8 +50,8 @@ public:
    *
    * get_name(), get_prefix_name() and get_interface_name() report @p alias_name, so a controller
    * that asked for "joint1/effort" finds its loan even when the controller manager remapped it to
-   * "joint1/torque". Values are read from and written to @p command_interface. The prefix and
-   * interface name are split at the last '/' of @p alias_name.
+   * "joint1/torque". Values are read from and written to @p command_interface. If @p alias_name
+   * differs from the handle name, the prefix and interface name are split at its last '/'.
    *
    * @param command_interface The underlying handle.
    * @param alias_name The full name the controller requested.
@@ -64,6 +64,13 @@ public:
     interface_name_(alias_name),
     deleter_(std::forward<Deleter>(deleter))
   {
+    if (alias_name == command_interface->get_name())
+    {
+      // keep the handle's split, e.g. chained reference interfaces have prefix "<controller>"
+      prefix_name_ = command_interface->get_prefix_name();
+      short_interface_name_ = command_interface->get_interface_name();
+      return;
+    }
     const auto pos = alias_name.rfind('/');
     // npos + 1 wraps to 0, so a name without '/' becomes the interface name with an empty prefix
     prefix_name_ = (pos == std::string::npos) ? std::string() : alias_name.substr(0, pos);
