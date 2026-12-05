@@ -79,10 +79,10 @@ remap.state_interfaces (string array)
 
 The loaned interfaces report the requested name from ``get_name()``, ``get_prefix_name()`` and ``get_interface_name()``,
 so the controller sees ``joint1/effort``. ``get_handle_name()`` returns the claimed name, here ``joint1/torque``.
-Resource conflicts, ``list_controllers`` and controller chaining use the claimed name, so a target can also be a reference interface of a chainable controller.
+Resource conflicts and ``list_controllers`` use the claimed name.
 
 Remapping is only supported for the ``INDIVIDUAL`` and ``INDIVIDUAL_BEST_EFFORT`` interface configuration types; for ``INDIVIDUAL_BEST_EFFORT`` the availability of the target is checked.
-Configuring the controller fails if an entry is malformed, an interface is remapped twice, a remapped name is not requested by the controller, two requested names resolve to the same interface, or the controller uses the ``ALL`` or ``REGEX`` configuration type.
+Configuring the controller fails if an entry is malformed, an interface is remapped twice, a remapped name is not requested by the controller, two requested names resolve to the same interface (also when a target is requested directly), or the controller uses the ``ALL`` or ``REGEX`` configuration type.
 
 
 Determinism
