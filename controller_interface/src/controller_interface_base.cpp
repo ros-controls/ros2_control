@@ -25,6 +25,8 @@
 #include <memory>
 #include <stdexcept>
 #include <string>
+#include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -45,7 +47,45 @@ struct ControllerInterfaceBase::ControllerInterfaceBaseImpl
   std::atomic_bool skip_async_triggers_ = false;
   ControllerUpdateStats trigger_stats_;
   mutable std::atomic<uint8_t> lifecycle_id_ = lifecycle_msgs::msg::State::PRIMARY_STATE_UNKNOWN;
+  std::unordered_map<std::string, std::string> command_interfaces_remap_;
+  std::unordered_map<std::string, std::string> state_interfaces_remap_;
 };
+
+namespace
+{
+/// Parse "<requested>:=<target>" entries; returns false and logs on malformed or duplicate keys.
+bool parse_remap(
+  const rclcpp::Logger & logger, const std::string & param_name,
+  const std::vector<std::string> & entries, std::unordered_map<std::string, std::string> & remap)
+{
+  remap.clear();
+  constexpr std::string_view separator = ":=";
+  for (const auto & entry : entries)
+  {
+    const auto pos = entry.find(separator);
+    if (pos == std::string::npos || pos == 0 || pos + separator.size() == entry.size())
+    {
+      RCLCPP_ERROR(
+        logger, "Invalid entry '%s' in '%s', expected '<requested>:=<target>'.", entry.c_str(),
+        param_name.c_str());
+      return false;
+    }
+    const auto [it, inserted] =
+      remap.emplace(entry.substr(0, pos), entry.substr(pos + separator.size()));
+    if (!inserted)
+    {
+      RCLCPP_ERROR(
+        logger, "Interface '%s' is remapped more than once in '%s'.", it->first.c_str(),
+        param_name.c_str());
+      return false;
+    }
+    RCLCPP_INFO(
+      logger, "Remapping '%s' to '%s' (%s).", it->first.c_str(), it->second.c_str(),
+      param_name.c_str());
+  }
+  return true;
+}
+}  // namespace
 
 ControllerInterfaceBase::ControllerInterfaceBase()
 : impl_(std::make_unique<ControllerInterfaceBaseImpl>())
@@ -113,6 +153,8 @@ return_type ControllerInterfaceBase::init(
     auto_declare<int>("update_rate", static_cast<int>(params.controller_manager_update_rate));
     auto_declare<bool>("is_async", false);
     auto_declare<int>("thread_priority", -100);
+    auto_declare<std::vector<std::string>>("remap.command_interfaces", {});
+    auto_declare<std::vector<std::string>>("remap.state_interfaces", {});
   }
   catch (const std::exception & e)
   {
@@ -246,6 +288,18 @@ const rclcpp_lifecycle::State & ControllerInterfaceBase::configure()
       }
     }
     impl_->is_async_ = get_node()->get_parameter("is_async").as_bool();
+
+    for (const auto & [param_name, remap] :
+         {std::pair{"remap.command_interfaces", &impl_->command_interfaces_remap_},
+          std::pair{"remap.state_interfaces", &impl_->state_interfaces_remap_}})
+    {
+      if (!parse_remap(
+            get_node()->get_logger(), param_name,
+            get_node()->get_parameter(param_name).as_string_array(), *remap))
+      {
+        return get_lifecycle_state();
+      }
+    }
   }
   if (impl_->is_async_)
   {
@@ -454,6 +508,18 @@ void ControllerInterfaceBase::enable_introspection(bool enable)
   {
     stats_registrations_.disableAll();
   }
+}
+
+const std::unordered_map<std::string, std::string> &
+ControllerInterfaceBase::get_command_interfaces_remap() const
+{
+  return impl_->command_interfaces_remap_;
+}
+
+const std::unordered_map<std::string, std::string> &
+ControllerInterfaceBase::get_state_interfaces_remap() const
+{
+  return impl_->state_interfaces_remap_;
 }
 
 }  // namespace controller_interface
