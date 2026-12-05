@@ -1384,20 +1384,6 @@ controller_interface::ControllerInterfaceBaseSharedPtr ControllerManager::load_c
     std::make_shared<rclcpp::Time>(0, 0, this->get_trigger_clock()->get_clock_type());
   controller_spec.execution_time_statistics = std::make_shared<MovingAverageStatistics>();
   controller_spec.periodicity_statistics = std::make_shared<MovingAverageStatistics>();
-  const std::string controller_exec_time_prefix = controller_name + ".stats/execution_time";
-  const std::string controller_periodicity_prefix = controller_name + ".stats/periodicity";
-  register_controller_manager_statistics(
-    controller_exec_time_prefix,
-    &controller_spec.execution_time_statistics->get_statistics_const_ptr());
-  REGISTER_ENTITY(
-    hardware_interface::CM_STATISTICS_KEY, controller_exec_time_prefix + "/current_value",
-    &controller_spec.execution_time_statistics->get_current_measurement_const_ptr());
-  register_controller_manager_statistics(
-    controller_periodicity_prefix,
-    &controller_spec.periodicity_statistics->get_statistics_const_ptr());
-  REGISTER_ENTITY(
-    hardware_interface::CM_STATISTICS_KEY, controller_periodicity_prefix + "/current_value",
-    &controller_spec.periodicity_statistics->get_current_measurement_const_ptr());
 
   // We have to fetch the parameters_file at the time of loading the controller, because this way we
   // can load them at the creation of the LifeCycleNode and this helps in using the features such as
@@ -2582,6 +2568,23 @@ controller_interface::ControllerInterfaceBaseSharedPtr ControllerManager::add_co
   controller.recent_execution_time_statistics->set_window_duration(
     params_->diagnostics.controllers.window_duration);
   to.emplace_back(controller);
+  const std::string controller_exec_time_prefix =
+    controller.info.name + ".stats/execution_time";
+  const std::string controller_periodicity_prefix =
+    controller.info.name + ".stats/periodicity";
+  auto & added_controller = to.back();
+  register_controller_manager_statistics(
+    controller_exec_time_prefix,
+    &added_controller.execution_time_statistics->get_statistics_const_ptr());
+  REGISTER_ENTITY(
+    hardware_interface::CM_STATISTICS_KEY, controller_exec_time_prefix + "/current_value",
+    &added_controller.execution_time_statistics->get_current_measurement_const_ptr());
+  register_controller_manager_statistics(
+    controller_periodicity_prefix,
+    &added_controller.periodicity_statistics->get_statistics_const_ptr());
+  REGISTER_ENTITY(
+    hardware_interface::CM_STATISTICS_KEY, controller_periodicity_prefix + "/current_value",
+    &added_controller.periodicity_statistics->get_current_measurement_const_ptr());
 
   // Destroys the old controllers list when the realtime thread is finished with it.
   RCLCPP_DEBUG(get_logger(), "Realtime switches over to new controller list");
