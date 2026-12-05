@@ -94,10 +94,10 @@ None of these applications know whether the commands are executed by a real robo
 
 The main design trade-off is between flexibility and real-time safety.
 Controllers and hardware exchange data through interface handles shared within the controller manager process rather than through ROS 2 messages.
-This keeps the control loop free of middleware latency and memory allocation, but all real-time code has to be loaded as plugins into one process, so a faulty plugin is not isolated from the others.
-Similarly, interfaces are identified by plain strings, which lets any robot define its own interfaces without framework changes at the cost of compile-time type safety; the framework instead checks at activation time that every interface a controller requests exists and is not claimed by another controller.
+This keeps the control loop free of middleware latency and is designed to avoid memory allocation in steady-state operation, but all real-time code has to be loaded as plugins into one process, so a faulty plugin is not isolated from the others.
+Similarly, interfaces are identified by plain strings, which lets any robot define its own interfaces without framework changes at the cost of compile-time type safety; the framework instead checks at activation time that every interface a controller requests exists and that its command interfaces are not claimed by another controller, while state interfaces can be read by any number of controllers.
 To keep this model expressive, later releases added *controller chaining*, where controllers export reference interfaces that other controllers command, so complex controllers can be built from simple ones; individual update rates for controllers and hardware components; asynchronous execution for slow optimization-based controllers or hardware with blocking communication; joint limiters; and built-in introspection of the control loop.
-For error handling, a hardware component that fails to read or write is deactivated together with the controllers using it, a failing controller deactivates its whole chain, and configurable fallback controllers can take over.
+For error handling, a hardware component that fails to read or write is moved to its error state and the controllers using it are deactivated, while a controller whose update fails deactivates its whole chain and configurable fallback controllers take over its command interfaces.
 
 # Research impact statement
 
