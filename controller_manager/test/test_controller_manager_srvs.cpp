@@ -36,7 +36,9 @@
 #include "controller_manager_msgs/srv/unload_controller.hpp"
 #include "controller_manager_test_common.hpp"
 #include "gmock/gmock.h"
+#include "hardware_interface/introspection.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
+#include "pal_statistics/pal_statistics.hpp"
 #include "test_chainable_controller/test_chainable_controller.hpp"
 #include "test_controller/test_controller.hpp"
 
@@ -484,6 +486,25 @@ TEST_F(TestControllerManagerSrvs, load_controller_srv)
   EXPECT_EQ(
     lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED,
     cm_->get_loaded_controllers()[0].c->get_lifecycle_state().id());
+}
+
+TEST_F(TestControllerManagerSrvs, duplicate_load_does_not_duplicate_statistics)
+{
+  const std::string controller_name = test_controller::TEST_CONTROLLER_NAME;
+  cm_->set_parameter(
+    rclcpp::Parameter(controller_name + ".type", test_controller::TEST_CONTROLLER_CLASS_NAME));
+  ASSERT_NE(nullptr, cm_->load_controller(controller_name));
+  ASSERT_EQ(nullptr, cm_->load_controller(controller_name));
+
+  auto statistics_registry =
+    pal_statistics::getRegistry(hardware_interface::CM_STATISTICS_KEY);
+  ASSERT_NE(nullptr, statistics_registry);
+  const auto statistics_msg = statistics_registry->createMsg();
+  const std::string sample_count_name = controller_name + ".stats/periodicity/sample_count";
+  EXPECT_EQ(
+    1u, std::count_if(
+          statistics_msg.statistics.begin(), statistics_msg.statistics.end(),
+          [&](const auto & statistic) { return statistic.name == sample_count_name; }));
 }
 
 TEST_F(TestControllerManagerSrvs, cleanup_controller_srv)
