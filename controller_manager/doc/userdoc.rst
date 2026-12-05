@@ -56,6 +56,35 @@ Parameters
   ../src/controller_manager_parameters.yaml
 
 
+Remapping Controller Interfaces
+-------------------------------
+A controller can claim a different interface than the one it requests, without any change in the controller.
+For example, a controller that commands ``joint1/effort`` can drive hardware that exports ``joint1/torque``.
+Set these parameters in the controller's namespace; they are read when the controller is configured:
+
+remap.command_interfaces (string array)
+  Entries of the form ``"<requested>:=<target>"``. The controller manager claims ``<target>`` instead of ``<requested>``.
+
+remap.state_interfaces (string array)
+  Same as ``remap.command_interfaces``, for state interfaces.
+
+.. code-block:: yaml
+
+  effort_controller:
+    ros__parameters:
+      joints: ["joint1"]
+      remap:
+        command_interfaces: ["joint1/effort:=joint1/torque"]
+        state_interfaces: ["joint1/effort:=joint1/torque"]
+
+The loaned interfaces report the requested name from ``get_name()``, ``get_prefix_name()`` and ``get_interface_name()``,
+so the controller sees ``joint1/effort``. ``get_handle_name()`` returns the claimed name, here ``joint1/torque``.
+Resource conflicts, ``list_controllers`` and controller chaining use the claimed name, so a target can also be a reference interface of a chainable controller.
+
+Remapping is only supported for the ``INDIVIDUAL`` and ``INDIVIDUAL_BEST_EFFORT`` interface configuration types; for ``INDIVIDUAL_BEST_EFFORT`` the availability of the target is checked.
+Configuring the controller fails if an entry is malformed, an interface is remapped twice, a remapped name is not requested by the controller, two requested names resolve to the same interface, or the controller uses the ``ALL`` or ``REGEX`` configuration type.
+
+
 Determinism
 -----------
 
