@@ -82,6 +82,9 @@ if(BUILD_TESTING)
   ament_add_gmock(test_joint_handle test/test_handle.cpp)
   target_link_libraries(test_joint_handle hardware_interface)
 
+  ament_add_gmock(test_loaned_interfaces test/test_loaned_interfaces.cpp)
+  target_link_libraries(test_loaned_interfaces hardware_interface)
+
   # Test helper methods
   ament_add_gmock(test_helpers test/test_helpers.cpp)
   target_link_libraries(test_helpers hardware_interface)

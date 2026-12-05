@@ -406,6 +406,28 @@ TEST_F(ResourceManagerTest, resource_claiming)
   }
 }
 
+TEST_F(ResourceManagerTest, resource_claiming_with_alias)
+{
+  TestableResourceManager rm(node_, ros2_control_test_assets::minimal_robot_urdf);
+  activate_components(rm);
+
+  const std::string key = "joint1/position";
+  {
+    auto loan = rm.claim_command_interface(key, "joint1/effort");
+    EXPECT_EQ(loan.get_name(), "joint1/effort");
+    EXPECT_EQ(loan.get_interface_name(), "effort");
+    EXPECT_EQ(loan.get_handle_name(), key);
+    // the claim is tracked on the real interface, not on the alias
+    EXPECT_TRUE(rm.command_interface_is_claimed(key));
+    EXPECT_ANY_THROW(rm.claim_command_interface(key));
+  }
+  EXPECT_FALSE(rm.command_interface_is_claimed(key));
+
+  auto state_loan = rm.claim_state_interface(key, "joint1/effort");
+  EXPECT_EQ(state_loan.get_name(), "joint1/effort");
+  EXPECT_EQ(state_loan.get_handle_name(), key);
+}
+
 class ExternalComponent : public hardware_interface::ActuatorInterface
 {
   std::vector<hardware_interface::StateInterface::ConstSharedPtr> on_export_state_interfaces()
