@@ -40,10 +40,10 @@ The modular design of `ros2_control` makes it a desirable framework for both res
 
 # Motivation
 
-Before the release of Robot Operating System (ROS) [@ref_ros] around 2009, robotic research was very slow because reproducing results was a tedious, long process, especially when it had to be adjusted to a specific robot. The first fully ROS-powered research robot, `PR2` featured a robot-specific control layer to move its mobile base, two arms, torso, and head.
-Based on the experiences in the first few years of ROS, [@ref_roscontrol] proposed in 2014 a hardware-agnostic control framework as an evolution to the approach from the `PR2` control system, called `ros_control`. This initiated the era of exchange of control algorithms between research groups, resulting in a set of generic and ready-to-use controllers, mostly for manipulators and mobile robots. Robot manufacturers started shipping their products with `ros_control` implemented on them. The framework took some inspiration from the `OROCOS` [@ref_orocos], a robot control library.
+Before the release of Robot Operating System (ROS) [@quigley2009] around 2009, robotic research was very slow because reproducing results was a tedious, long process, especially when it had to be adjusted to a specific robot. The first fully ROS-powered research robot, `PR2` featured a robot-specific control layer to move its mobile base, two arms, torso, and head.
+Based on the experiences in the first few years of ROS, [@chitta2017] proposed in 2014 a hardware-agnostic control framework as an evolution to the approach from the `PR2` control system, called `ros_control`. This initiated the era of exchange of control algorithms between research groups, resulting in a set of generic and ready-to-use controllers, mostly for manipulators and mobile robots. Robot manufacturers started shipping their products with `ros_control` implemented on them. The framework took some inspiration from the `OROCOS` [@bruyninckx2001], a robot control library.
 
-In 2017, work on the next big iteration of the Robot Operating System, called `ROS 2` [@ref_ros2], has begun. A few years later, in 2019, the porting of `ros_control` was ported to `ROS 2` also started. This provided an opportunity to redesign and improve some core concepts of `ros_control`, creating a more modern, flexible, and even more modular framework from the ground up, targeting a wider range of use-cases.
+In 2017, work on the next big iteration of the Robot Operating System, called `ROS 2` [@macenski2022], has begun. A few years later, in 2019, the porting of `ros_control` was ported to `ROS 2` also started. This provided an opportunity to redesign and improve some core concepts of `ros_control`, creating a more modern, flexible, and even more modular framework from the ground up, targeting a wider range of use-cases.
 
 % The framework has become one of the main utilities for abstracting hardware and low-level control for 3rd party solutions like the `MoveIt2` and `Nav2` frameworks.
 
@@ -74,7 +74,7 @@ The above requirements were met by the `ros_control` framework.
 When designing and implementing a modern control framework, such as `ros2_control`, one should keep in mind complex robotic systems such as industrial robotic cells or mobile manipulators.
 For this paper, we use the example of a mobile manipulator depicted in the upper-right corner of Figure \ref{fig:ros2c-mobile-manipulator-control-architecture}.
 We consider two aspects of the framework that are generally independent, hardware abstraction and controller management.
-This separation in the design is from `ros_control` [@ref_roscontrol] which we intend to keep.
+This separation in the design is from `ros_control` [@chitta2017] which we intend to keep.
 
 <!-- % TODO: update enumeration to RH1, RH2, ...  - Hardware Requirements
 %    * hardware combination
