@@ -48,7 +48,7 @@ Robots are built from motors, sensors and grippers that each come with their own
 `ros2_control` is an open-source C++ framework for the Robot Operating System 2 (ROS 2) [@macenski2022] that separates these two worlds.
 Hardware vendors and researchers write a *hardware component* once for a robot or a simulator; control engineers write *controllers* once against named state and command interfaces; and a *controller manager* connects both in a real-time loop, manages their lifecycle and guarantees exclusive access to every command interface.
 As a result, the same controllers and configuration run unchanged on a simulated robot and on the real one, and higher-level software such as motion planning or navigation can command any supported robot through standard ROS 2 interfaces.
-Together with the `ros2_controllers` repository of ready-to-use controllers, `ros2_control` is the standard control layer of the ROS 2 ecosystem.
+Together with the `ros2_controllers` repository of ready-to-use controllers, `ros2_control` has become the de-facto standard control layer of the ROS 2 ecosystem: MoveIt 2 and Nav2 typically command robots through its controllers, and many commercial robots ship with its drivers.
 
 # Statement of need
 
@@ -66,16 +66,17 @@ The target audience is robotics researchers and engineers who integrate robot ha
 
 # State of the field
 
-Robot control frameworks such as OROCOS RTT [@soetens2005], YARP [@metta2006] and ArmarX [@vahrenkamp2015] provide real-time component models, middleware and, in the latter cases, full robot software architectures, but they are not integrated with ROS 2 and its tooling.
-In ROS 1, `ros_control` [@chitta2017] and real-time extensions such as RTCF [@fennel2021] filled the role of the hardware-agnostic control layer.
-Studies of real-time control with ROS 2 [@barut2021; @puck2021; @casini2026] show that ROS 2 itself can meet control-loop deadlines, but the middleware alone provides neither hardware abstraction nor resource arbitration between controllers.
+Robot control frameworks such as OROCOS RTT [@soetens2005], YARP [@metta2006] and ArmarX [@vahrenkamp2015] provide real-time component models, middleware and, in the latter two cases, full robot software architectures, but they are not integrated with ROS 2 and its tooling.
+In ROS 1, `ros_control` [@chitta2017] filled the role of the hardware-agnostic control layer, complemented by real-time extensions such as RTCF [@fennel2021].
+Studies of real-time ROS 2 show that bounded latencies require a real-time kernel and careful configuration [@barut2021; @puck2021], and that the default executor gives no timing guarantees [@casini2026].
+Real-time control therefore needs a dedicated layer on top of the middleware, which itself provides neither hardware abstraction nor resource arbitration between controllers.
 
 Porting `ros_control` was not sufficient, because its design had limitations that a ROS 2 framework needed to remove: a fixed set of position, velocity and effort interface types; a single base class for all robot hardware; hardware composition that required code changes; a single control rate; no support for components with different bring-up times; and a deep hierarchy of templates.
 Building on ROS 2 instead of contributing to a non-ROS framework lets `ros2_control` reuse the ROS 2 lifecycle, parameter, launch and introspection tools that its users already rely on.
 
 # Software design
 
-![Conceptual architecture of `ros2_control`: 3rd-party applications use controllers, which access hardware or simulation through interfaces managed by the controller manager.\label{fig:overview}](figures/ros2_control_overview.png)
+![Conceptual architecture of `ros2_control`: third-party applications use controllers, which access hardware or simulation through interfaces managed by the controller manager.\label{fig:overview}](figures/ros2_control_overview.png)
 
 `ros2_control` consists of three logical units (\autoref{fig:overview}):
 
@@ -83,39 +84,46 @@ Building on ROS 2 instead of contributing to a non-ROS framework lets `ros2_cont
 - **Hardware abstraction.** Hardware components are plugins of three kinds with different semantics: *sensors* (read-only), *actuators* (single joint) and *systems* (multi-DoF). Each exports an arbitrary number of state and command interfaces identified by string names, so custom interfaces beyond position, velocity and effort need no framework changes. The robot's hardware is described in its URDF, so robots can be composed from independent components, such as a mobile base, an arm and a gripper from different vendors, without code changes. Simulators are integrated as hardware components as well, for example Gazebo [@koenig2004] and MuJoCo [@todorov2012; @danzglock2025], as is a mock hardware component for testing.
 - **Controllers.** Controllers implement control algorithms against claimed interfaces and expose standard ROS 2 topics and actions to applications. Broadcasters are controllers that only read state interfaces and publish them.
 
-Both hardware components and controllers follow the ROS 2 managed-node lifecycle, so they can be configured, activated and exchanged at runtime, and hardware can be switched between control modes depending on which interfaces the active controllers claim.
+Both hardware components and controllers follow the ROS 2 lifecycle state machine, so they can be configured, activated and exchanged at runtime, and hardware can be switched between control modes depending on which interfaces the active controllers claim.
 
 ![A mobile manipulator controlled with `ros2_control`: MoveIt 2, Nav2 and a custom application command standard controllers, which access the interfaces of independent arm, gripper and mobile-base hardware components or their simulated equivalent.\label{fig:mobile-manipulator}](figures/ros2_control_mobile_manipulator_control_arch_independent_hardware.png)
 
 \autoref{fig:mobile-manipulator} shows a typical setup.
-Motion planning in MoveIt 2 sends trajectories to the `joint_trajectory_controller`, Nav2 sends velocity commands to the `diff_drive_controller`, and broadcasters publish joint states and wrenches for visualization.
+Motion planning in MoveIt 2 [@moveit2] sends trajectories to the `joint_trajectory_controller`, Nav2 [@macenski2020] sends velocity commands to the `diff_drive_controller`, and broadcasters publish joint states and wrenches for visualization.
 None of these applications know whether the commands are executed by a real robot or a simulation.
 
 The main design trade-off is between flexibility and real-time safety.
-Controllers and hardware exchange data through shared memory in a single process rather than through ROS 2 messages, which keeps the control loop free of middleware latency and allocation, but requires all real-time code to be loaded as plugins into the controller manager.
-To keep this model expressive, later releases added *controller chaining*, where controllers export reference interfaces that other controllers command, so complex controllers can be built from simple ones; asynchronous controllers and hardware components with individual update rates for slow optimization-based controllers or hardware with blocking communication; fallback controllers that take over when a controller fails; joint limiters; and built-in introspection of the control loop.
+Controllers and hardware exchange data through interface handles shared within the controller manager process rather than through ROS 2 messages.
+This keeps the control loop free of middleware latency and memory allocation, but all real-time code has to be loaded as plugins into one process, so a faulty plugin is not isolated from the others.
+Similarly, interfaces are identified by plain strings, which lets any robot define its own interfaces without framework changes at the cost of compile-time type safety; the framework instead checks at activation time that every interface a controller requests exists and is not claimed by another controller.
+To keep this model expressive, later releases added *controller chaining*, where controllers export reference interfaces that other controllers command, so complex controllers can be built from simple ones; individual update rates for controllers and hardware components; asynchronous execution for slow optimization-based controllers or hardware with blocking communication; joint limiters; and built-in introspection of the control loop.
+For error handling, a hardware component that fails to read or write is deactivated together with the controllers using it, a failing controller deactivates its whole chain, and configurable fallback controllers can take over.
 
 # Research impact statement
 
 Users of `ros2_control` currently have no publication to cite and instead cite the ROS 1 paper [@chitta2017], the documentation [@ros2_control_documentation] or the repository; this paper closes that gap.
 <!-- TODO: re-run the literature search before submission; numbers from the 2026-12-05 review. -->
-Despite this, we identified more than 50 peer-reviewed papers and preprints from research groups outside the maintainer team that use, extend or evaluate `ros2_control`, most of them published since 2025.
+Nevertheless, a literature search identified about 50 works, 28 of them peer-reviewed, by research groups across robotics that use, extend or evaluate `ros2_control`, most of them published since 2025.
 
-In legged locomotion, all real-world deployments of MuJoCo Playground run on `ros2_control` hardware interfaces [@zakka2025].
+In legged locomotion, the real-world deployments of MuJoCo Playground run on `ros2_control` hardware interfaces [@zakka2025].
 In manipulation, it is the basis of real-time multi-arm frameworks [@skerlj2026multipanda], compliant controllers for learning-based policies [@sanjosepro2026], whole-body control [@mronga2024], and hardware interfaces for industrial robots evaluated in research [@franceschi2026; @huber2024; @terei2024; @witucki2025].
 Researchers extend the framework itself, for example with chained reference generators [@risi2026], or analyse and improve its real-time behaviour [@langella2026].
 Medical and assistive robots built on it include an assistive feeding system [@nanavati2025; @gordon2024], a vascular-intervention robot [@chowdhury2025], a knee orthosis [@just2026] and a voice-commanded assistive manipulator [@pallav2026].
-Further applications range from mobile robots [@chicaiza2026; @abaza2025] and underwater multi-robot simulation [@agrawal2025] to autonomous manipulation at NASA [@cresta2024], runtime verification [@paltrinieri2026] and software-engineering studies of ROS bugs [@chen2025bugs].
+Further applications range from mobile robots [@chicaiza2026; @abaza2025] and underwater multi-robot simulation [@agrawal2025] to autonomous manipulation at NASA [@cresta2024].
+The framework is also a subject of software-engineering research, such as runtime verification [@paltrinieri2026] and studies of bugs in ROS-based software [@chen2025bugs].
 
 ![Examples of commercial robots with `ros2_control` drivers: a Universal Robots arm, the Clearpath Robotics Husky and the PAL Robotics TIAGo.\label{fig:robots}](figures/robots-collage.png)
 
-Robot manufacturers ship `ros2_control` drivers for their products, including Universal Robots, Franka Robotics, KUKA, ABB, Kinova, FANUC, Doosan, DENSO, PAL Robotics, Clearpath Robotics and ROBOTIS (\autoref{fig:robots}), and simulators such as Gazebo, Webots, MuJoCo and Isaac Sim integrate with it.
-`ros2_control` has been part of every ROS 2 distribution since Foxy (2020), with an alpha release in Dashing (2019); documentation for all supported distributions is available online [@ros2_control_documentation], and a set of reference robots is maintained as tutorials and integration tests [@ros2_control_demos].
+`ros2_control` drivers exist for robots from Universal Robots, Franka Robotics, KUKA, ABB, Kinova, FANUC, Doosan, DENSO, PAL Robotics, Clearpath Robotics, ROBOTIS and others, many of them maintained by the manufacturers themselves (\autoref{fig:robots}); further robots are listed on the documentation's supported-robots page [@ros2_control_documentation].
+The simulators Gazebo, Webots [@michel2004] and MuJoCo integrate with it as hardware components.
+After a first release for ROS 2 Dashing in early 2020, `ros2_control` has been released for every ROS 2 distribution since Foxy, and new features are released continuously into the Rolling distribution.
+Documentation for all supported distributions is available online [@ros2_control_documentation], and a set of reference robots is maintained as tutorials and integration tests [@ros2_control_demos].
 
 # AI usage disclosure
 
 <!-- TODO: complete with the authors; JOSS requires tools/models with versions, scope, and confirmation of human review, covering software, documentation and paper. -->
-The restructuring of this paper into the JOSS format and the literature search for the research impact statement were assisted by Claude Opus 5.5 (Anthropic); all references were checked against their DOI records, and the authors reviewed and edited all text.
+The restructuring of this paper into the JOSS format and the literature search for the research impact statement were assisted by Claude Opus 5.5 (Anthropic); all references with a DOI were checked against their DOI records.
+TODO: confirm once all authors have reviewed and edited the text.
 TODO: describe any generative AI use in the development of the `ros2_control` software and its documentation.
 
 # Conflicts of interest
