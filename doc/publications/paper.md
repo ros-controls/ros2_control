@@ -8,29 +8,35 @@ tags:
   - real-time
   - C++
 authors:
-  # TODO: final author list, ORCIDs and affiliations; every author must agree to be listed.
+  # TODO: every author must agree to be listed; discuss author order and corresponding author with all authors.
+  - name: Christoph Froehlich
+    orcid: 0000-0001-8629-2961
+    affiliation: 1
+    corresponding: true
+    email: christoph.froehlich@ait.ac.at
   - name: Bence Magyar
     orcid: 0000-0001-8455-8674
-    affiliation: "1, 2"
-    equal-contrib: true
+    affiliation: 2
   - name: Denis Štogl
     orcid: 0000-0002-2546-6128
-    affiliation: "3, 4"
-    equal-contrib: true
+    affiliation: 3
   - name: Karsten Knese
+    affiliation: 4
+  - name: Sai Kishor Kothakota
+    orcid: 0000-0001-9611-7729
     affiliation: 5
-    equal-contrib: true
 affiliations:
-  # TODO: update affiliations, optionally add ROR IDs.
-  - name: Locus Robotics
+  - name: AIT Austrian Institute of Technology GmbH, Austria
     index: 1
-  - name: FiveAI Ltd.
+    ror: 04knbh022
+  # TODO: Magyar, Štogl and Knese to confirm their current affiliations (indices 2-4 are from 2025).
+  - name: Locus Robotics
     index: 2
-  - name: Stogl Robotics GmbH
-    index: 3
   - name: b-robotized
-    index: 4
+    index: 3
   - name: Intrinsic
+    index: 4
+  - name: PAL Robotics, Spain
     index: 5
 date: 5 December 2026
 bibliography: paper.bib
