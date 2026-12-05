@@ -237,6 +237,7 @@ std::vector<std::string> get_command_interfaces_names(
   else if (
     command_interface_config.type == controller_interface::interface_configuration_type::INDIVIDUAL)
   {
+    command_interface_names.reserve(command_interface_config.names.size());
     for (const auto & name : command_interface_config.names)
     {
       command_interface_names.push_back(remapped_name(remap, name));
@@ -296,6 +297,7 @@ std::vector<std::string> get_state_interfaces_names(
   else if (
     state_interface_config.type == controller_interface::interface_configuration_type::INDIVIDUAL)
   {
+    state_interface_names.reserve(state_interface_config.names.size());
     for (const auto & name : state_interface_config.names)
     {
       state_interface_names.push_back(remapped_name(remap, name));
@@ -1793,7 +1795,7 @@ controller_interface::return_type ControllerManager::configure_controller(
     }
     for (const auto & [requested, target] : remap)
     {
-      if (std::find(cfg.names.begin(), cfg.names.end(), requested) == cfg.names.end())
+      if (!ros2_control::has_item(cfg.names, requested))
       {
         RCLCPP_ERROR(
           get_logger(), "Controller '%s' remaps %s interface '%s', which it does not request.",
@@ -1801,8 +1803,7 @@ controller_interface::return_type ControllerManager::configure_controller(
         return false;
       }
       // checked here too, as unavailable INDIVIDUAL_BEST_EFFORT names skip the uniqueness check
-      const bool target_requested =
-        std::find(cfg.names.begin(), cfg.names.end(), target) != cfg.names.end();
+      const bool target_requested = ros2_control::has_item(cfg.names, target);
       const bool target_shared = std::any_of(
         remap.begin(), remap.end(),
         [&](const auto & other) { return other.first != requested && other.second == target; });

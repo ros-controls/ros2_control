@@ -289,16 +289,18 @@ const rclcpp_lifecycle::State & ControllerInterfaceBase::configure()
     }
     impl_->is_async_ = get_node()->get_parameter("is_async").as_bool();
 
-    for (const auto & [param_name, remap] :
-         {std::pair{"remap.command_interfaces", &impl_->command_interfaces_remap_},
-          std::pair{"remap.state_interfaces", &impl_->state_interfaces_remap_}})
+    const auto & node = get_node();
+    if (
+      !parse_remap(
+        node->get_logger(), "remap.command_interfaces",
+        node->get_parameter("remap.command_interfaces").as_string_array(),
+        impl_->command_interfaces_remap_) ||
+      !parse_remap(
+        node->get_logger(), "remap.state_interfaces",
+        node->get_parameter("remap.state_interfaces").as_string_array(),
+        impl_->state_interfaces_remap_))
     {
-      if (!parse_remap(
-            get_node()->get_logger(), param_name,
-            get_node()->get_parameter(param_name).as_string_array(), *remap))
-      {
-        return get_lifecycle_state();
-      }
+      return get_lifecycle_state();
     }
   }
   if (impl_->is_async_)
