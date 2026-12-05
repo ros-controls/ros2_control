@@ -162,3 +162,23 @@ TEST_F(TestInterfaceRemapping, remap_of_unrequested_interface_fails_configure)
 
   EXPECT_EQ(controller_interface::return_type::ERROR, cm_->configure_controller(CONTROLLER_NAME));
 }
+
+TEST_F(TestInterfaceRemapping, remap_target_also_requested_fails_configure_for_best_effort)
+{
+  // with best effort an unavailable target drops out at configure, so check the names statically
+  controller_->set_state_interface_configuration(
+    {interface_configuration_type::INDIVIDUAL_BEST_EFFORT, {"joint2/effort", "joint2/unknown"}});
+  set_remap("remap.state_interfaces", {"joint2/effort:=joint2/unknown"});
+
+  EXPECT_EQ(controller_interface::return_type::ERROR, cm_->configure_controller(CONTROLLER_NAME));
+}
+
+TEST_F(TestInterfaceRemapping, two_remaps_with_same_target_fail_configure)
+{
+  controller_->set_state_interface_configuration(
+    {interface_configuration_type::INDIVIDUAL_BEST_EFFORT, {"joint2/effort", "joint2/torque"}});
+  set_remap(
+    "remap.state_interfaces", {"joint2/effort:=joint2/unknown", "joint2/torque:=joint2/unknown"});
+
+  EXPECT_EQ(controller_interface::return_type::ERROR, cm_->configure_controller(CONTROLLER_NAME));
+}

@@ -1800,6 +1800,20 @@ controller_interface::return_type ControllerManager::configure_controller(
           controller_name.c_str(), kind, requested.c_str());
         return false;
       }
+      // checked here too, as unavailable INDIVIDUAL_BEST_EFFORT names skip the uniqueness check
+      const bool target_requested =
+        std::find(cfg.names.begin(), cfg.names.end(), target) != cfg.names.end();
+      const bool target_shared = std::any_of(
+        remap.begin(), remap.end(),
+        [&](const auto & other) { return other.first != requested && other.second == target; });
+      if (target_requested || target_shared)
+      {
+        RCLCPP_ERROR(
+          get_logger(),
+          "Controller '%s' would claim %s interface '%s' more than once due to remapping.",
+          controller_name.c_str(), kind, target.c_str());
+        return false;
+      }
     }
     return true;
   };
