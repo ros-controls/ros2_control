@@ -38,8 +38,35 @@ public:
   explicit LoanedStateInterface(StateInterface::ConstSharedPtr state_interface, Deleter && deleter)
   : state_interface_(state_interface),
     interface_name_(state_interface->get_name()),
+    prefix_name_(state_interface->get_prefix_name()),
+    short_interface_name_(state_interface->get_interface_name()),
     deleter_(std::forward<Deleter>(deleter))
   {
+  }
+
+  /**
+   * @brief Loan @p state_interface to a controller under the name @p alias_name.
+   *
+   * get_name(), get_prefix_name() and get_interface_name() report @p alias_name, so a controller
+   * that asked for "joint1/effort" finds its loan even when the controller manager remapped it to
+   * "joint1/torque". Values are read from and written to @p state_interface. The prefix and
+   * interface name are split at the last '/' of @p alias_name.
+   *
+   * @param state_interface The underlying handle.
+   * @param alias_name The full name the controller requested.
+   * @param deleter Called on destruction to release the claim.
+   */
+  explicit LoanedStateInterface(
+    StateInterface::ConstSharedPtr state_interface, const std::string & alias_name,
+    Deleter && deleter)
+  : state_interface_(state_interface),
+    interface_name_(alias_name),
+    deleter_(std::forward<Deleter>(deleter))
+  {
+    const auto pos = alias_name.rfind('/');
+    // npos + 1 wraps to 0, so a name without '/' becomes the interface name with an empty prefix
+    prefix_name_ = (pos == std::string::npos) ? std::string() : alias_name.substr(0, pos);
+    short_interface_name_ = alias_name.substr(pos + 1);
   }
 
   LoanedStateInterface(const LoanedStateInterface & other) = delete;
@@ -68,11 +95,16 @@ public:
     }
   }
 
-  const std::string & get_name() const { return state_interface_->get_name(); }
+  /// Name of the interface as the controller requested it; differs from get_handle_name() when
+  /// remapped.
+  const std::string & get_name() const { return interface_name_; }
 
-  const std::string & get_interface_name() const { return state_interface_->get_interface_name(); }
+  const std::string & get_interface_name() const { return short_interface_name_; }
 
-  const std::string & get_prefix_name() const { return state_interface_->get_prefix_name(); }
+  const std::string & get_prefix_name() const { return prefix_name_; }
+
+  /// Name of the underlying handle that is actually read or written.
+  const std::string & get_handle_name() const { return state_interface_->get_name(); }
 
   /**
    * @brief Get the value of the state interface.
@@ -124,6 +156,8 @@ public:
 protected:
   StateInterface::ConstSharedPtr state_interface_;
   std::string interface_name_;
+  std::string prefix_name_;
+  std::string short_interface_name_;
   Deleter deleter_;
 
 private:
