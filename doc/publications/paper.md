@@ -66,12 +66,12 @@ The target audience is robotics researchers and engineers who integrate robot ha
 
 # State of the field
 
-Robot control frameworks such as OROCOS RTT [@soetens2005], YARP [@metta2006] and ArmarX [@vahrenkamp2015] provide real-time component models, middleware and, in the latter two cases, full robot software architectures, but they are not integrated with ROS 2 and its tooling.
+Robot control frameworks such as OROCOS RTT [@soetens2005], YARP [@metta2006] and ArmarX [@vahrenkamp2015] provide real-time component models, middleware and, in the latter two cases, full robot software architectures, but they are standalone frameworks with their own component models; even where bridges to ROS 2 exist, as for OROCOS, they do not provide a hardware abstraction and controller management built on ROS 2 and its tooling.
 In ROS 1, `ros_control` [@chitta2017] filled the role of the hardware-agnostic control layer, complemented by real-time extensions such as RTCF [@fennel2021].
 Studies of real-time ROS 2 show that bounded latencies require a real-time kernel and careful configuration [@barut2021; @puck2021], and that the default executor gives no timing guarantees [@casini2026].
 Real-time control therefore needs a dedicated layer on top of the middleware, which itself provides neither hardware abstraction nor resource arbitration between controllers.
 
-Porting `ros_control` was not sufficient, because its design had limitations that a ROS 2 framework needed to remove: a fixed set of position, velocity and effort interface types; a single base class for all robot hardware; hardware composition that required code changes; a single control rate; no support for components with different bring-up times; and a deep hierarchy of templates.
+Porting `ros_control` was not sufficient, because its design had limitations that a ROS 2 framework needed to remove: interfaces were C++ types, so every new kind of interface required new classes in both hardware and controllers; hardware had no lifecycle, so components with different bring-up times could not be managed individually; all hardware shared a single control rate; and the framework relied on a deep hierarchy of templates.
 Building on ROS 2 instead of contributing to a non-ROS framework lets `ros2_control` reuse the ROS 2 lifecycle, parameter, launch and introspection tools that its users already rely on.
 
 # Software design
