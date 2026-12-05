@@ -36,11 +36,8 @@ public:
   }
 
   explicit LoanedStateInterface(StateInterface::ConstSharedPtr state_interface, Deleter && deleter)
-  : state_interface_(state_interface),
-    interface_name_(state_interface->get_name()),
-    prefix_name_(state_interface->get_prefix_name()),
-    short_interface_name_(state_interface->get_interface_name()),
-    deleter_(std::forward<Deleter>(deleter))
+  : LoanedStateInterface(
+      state_interface, state_interface->get_name(), std::forward<Deleter>(deleter))
   {
   }
 
