@@ -2707,6 +2707,7 @@ void ControllerManager::activate_controllers(
   const std::vector<std::string> & controllers_to_activate, int strictness)
 {
   std::vector<std::string> failed_controllers_command_interfaces;
+  std::vector<std::string> rolled_back_command_interfaces;
   // controllers activated in this switch with the command and state interfaces they claimed
   std::vector<std::tuple<std::string, std::vector<std::string>, std::vector<std::string>>>
     activated_controllers;
@@ -2906,20 +2907,20 @@ void ControllerManager::activate_controllers(
           "a controller failed to activate.",
           name.c_str());
         deactivate_controllers(rt_controller_list, {name});
-        failed_controllers_command_interfaces.insert(
-          failed_controllers_command_interfaces.end(), command_names.begin(), command_names.end());
+        rolled_back_command_interfaces.insert(
+          rolled_back_command_interfaces.end(), command_names.begin(), command_names.end());
         name.clear();
         rolled_back = true;
       }
     }
     // A later rollback can withdraw an interface queued by an earlier one, and the resource
     // manager rejects the whole mode switch if any interface is unavailable.
-    failed_controllers_command_interfaces.erase(
+    rolled_back_command_interfaces.erase(
       std::remove_if(
-        failed_controllers_command_interfaces.begin(), failed_controllers_command_interfaces.end(),
+        rolled_back_command_interfaces.begin(), rolled_back_command_interfaces.end(),
         [this](const std::string & itf)
         { return !resource_manager_->command_interface_is_available(itf); }),
-      failed_controllers_command_interfaces.end());
+      rolled_back_command_interfaces.end());
   }
   if (
     !is_successful && strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT)
@@ -2952,6 +2953,18 @@ void ControllerManager::activate_controllers(
       get_logger(),
       "Error switching back the interfaces in the hardware when the controller activation "
       "failed.");
+  }
+  // Switched back separately, so hardware serving only rolled-back controllers cannot block the
+  // switch back of the interfaces of the controllers that failed to activate.
+  if (
+    !rolled_back_command_interfaces.empty() &&
+    (!resource_manager_->prepare_command_mode_switch({}, rolled_back_command_interfaces) ||
+     !resource_manager_->perform_command_mode_switch({}, rolled_back_command_interfaces)))
+  {
+    RCLCPP_ERROR(
+      get_logger(),
+      "Error switching back the interfaces in the hardware for the controllers deactivated after "
+      "a controller failed to activate.");
   }
 }
 
