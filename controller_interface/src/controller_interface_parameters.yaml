@@ -1,0 +1,17 @@
+controller_interface_base:
+  update_rate: {
+    type: int,
+    default_value: 0,
+    description: "The rate in Hz at which the controller's ``update()`` is triggered. If not set, it is initialized to the update rate of the controller manager; ``0`` has the same effect. A rate higher than the controller manager's rate is capped to it, and a rate that does not divide the controller manager's rate is rounded to the closest achievable one. Negative values make the configure transition fail. Read during the configure transition.",
+  }
+  is_async: {
+    type: bool,
+    default_value: false,
+    description: "If set to ``true``, the controller runs its ``update()`` method asynchronously in its own thread, configured via the ``async_parameters`` namespace. Read during the configure transition.",
+  }
+  type: {
+    type: string,
+    default_value: "",
+    read_only: true,
+    description: "The controller plugin type, e.g., ``joint_state_broadcaster/JointStateBroadcaster``. The spawner reads it from the controller's section of the parameter file and sets it on the controller manager as ``<controller_name>.type``. It is empty unless set in the controller's own section of the parameter file. The controller itself does not use it; it is declared so the parameter file can be documented and validated.",
+  }
