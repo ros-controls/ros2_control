@@ -176,6 +176,32 @@ TEST_F(TestInterfaceRemapping, swapped_and_identity_remaps_are_valid)
   }
 }
 
+TEST_F(TestInterfaceRemapping, remapped_target_can_be_handed_over_in_one_switch)
+{
+  controller_->set_command_interface_configuration(
+    {interface_configuration_type::INDIVIDUAL, {"joint2/effort"}});
+  set_remap("remap.command_interfaces", {"joint2/effort:=joint2/velocity"});
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(CONTROLLER_NAME));
+  ASSERT_EQ(controller_interface::return_type::OK, switch_controllers({CONTROLLER_NAME}, {}));
+
+  auto other = std::make_shared<test_controller::TestController>();
+  other->set_command_interface_configuration(
+    {interface_configuration_type::INDIVIDUAL, {"joint2/velocity"}});
+  {
+    // with an active controller, these wait for the update loop
+    ControllerManagerRunner cm_runner(this);
+    cm_->add_controller(other, "other_controller", test_controller::TEST_CONTROLLER_CLASS_NAME);
+    ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller("other_controller"));
+  }
+
+  ASSERT_EQ(
+    controller_interface::return_type::OK,
+    switch_controllers({"other_controller"}, {CONTROLLER_NAME}));
+  EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, other->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, controller_->get_lifecycle_state().id());
+}
+
 TEST_F(TestInterfaceRemapping, two_names_remapped_to_same_target_fails_configure)
 {
   controller_->set_command_interface_configuration(

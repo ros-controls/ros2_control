@@ -4496,7 +4496,7 @@ controller_interface::return_type ControllerManager::check_for_interfaces_availa
     const auto cmd_itf_cfg = controller_it->c->command_interface_configuration();
     const auto controller_cmd_interfaces =
       (cmd_itf_cfg.type == controller_interface::interface_configuration_type::INDIVIDUAL)
-        ? cmd_itf_cfg.names
+        ? get_command_interfaces_names(controller_it->c, resource_manager_)
         : controller_it->info.claimed_interfaces;
     for (const auto & cmd_itf : controller_cmd_interfaces)
     {
