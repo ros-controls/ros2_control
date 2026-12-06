@@ -1933,11 +1933,13 @@ LoanedCommandInterface ResourceManager::claim_command_interface(
       fmt::format(FMT_COMPILE("Command interface with key '{}' is already claimed"), key));
   }
 
-  resource_storage_->claimed_command_interface_map_[key] = true;
   std::lock_guard<std::recursive_mutex> guard(resource_interfaces_lock_);
-  return LoanedCommandInterface(
+  // mark the claim only once the loan exists, so its deleter releases it if anything throws
+  LoanedCommandInterface loan(
     resource_storage_->command_interface_map_.at(key), alias_name,
     std::bind(&ResourceManager::release_command_interface, this, key));
+  resource_storage_->claimed_command_interface_map_[key] = true;
+  return loan;
 }
 
 // CM API: Called in "update"-thread
