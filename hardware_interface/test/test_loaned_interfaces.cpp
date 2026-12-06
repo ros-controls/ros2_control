@@ -30,7 +30,7 @@ namespace
 {
 InterfaceDescription make_description(const std::string & prefix, const std::string & name)
 {
-  InterfaceInfo info;
+  InterfaceInfo info{};
   info.name = name;
   info.data_type = "double";
   return InterfaceDescription(prefix, info);
