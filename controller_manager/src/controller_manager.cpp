@@ -2711,6 +2711,7 @@ void ControllerManager::activate_controllers(
   // controllers activated in this switch with the command and state interfaces they claimed
   std::vector<std::tuple<std::string, std::vector<std::string>, std::vector<std::string>>>
     activated_controllers;
+  activated_controllers.reserve(controllers_to_activate.size());
   bool is_successful = true;
   // Make all chainable interfaces available before activating controllers
   for (const auto & controller_name : controllers_to_activate)
@@ -2751,8 +2752,7 @@ void ControllerManager::activate_controllers(
       rclcpp::Time(0, 0, this->get_trigger_clock()->get_clock_type());
 
     bool assignment_successful = true;
-    const auto command_interface_names =
-      get_command_interfaces_names(controller, resource_manager_);
+    auto command_interface_names = get_command_interfaces_names(controller, resource_manager_);
     std::vector<hardware_interface::LoanedCommandInterface> command_loans;
     command_loans.reserve(command_interface_names.size());
     for (const auto & command_interface : command_interface_names)
@@ -2791,7 +2791,7 @@ void ControllerManager::activate_controllers(
       continue;
     }
 
-    const auto state_interface_names = get_state_interfaces_names(controller, resource_manager_);
+    auto state_interface_names = get_state_interfaces_names(controller, resource_manager_);
     std::vector<hardware_interface::LoanedStateInterface> state_loans;
     state_loans.reserve(state_interface_names.size());
     for (const auto & state_interface : state_interface_names)
@@ -2872,7 +2872,7 @@ void ControllerManager::activate_controllers(
       resource_manager_->make_controller_reference_interfaces_available(controller_name);
     }
     activated_controllers.emplace_back(
-      controller_name, command_interface_names, state_interface_names);
+      controller_name, std::move(command_interface_names), std::move(state_interface_names));
   }
   if (
     !is_successful && strictness != controller_manager_msgs::srv::SwitchController::Request::STRICT)
@@ -2907,8 +2907,7 @@ void ControllerManager::activate_controllers(
           "a controller failed to activate.",
           name.c_str());
         deactivate_controllers(rt_controller_list, {name});
-        rolled_back_command_interfaces.insert(
-          rolled_back_command_interfaces.end(), command_names.begin(), command_names.end());
+        ros2_control::add_items(rolled_back_command_interfaces, command_names);
         name.clear();
         rolled_back = true;
       }
@@ -2922,6 +2921,15 @@ void ControllerManager::activate_controllers(
         { return !resource_manager_->command_interface_is_available(itf); }),
       rolled_back_command_interfaces.end());
   }
+  const auto switch_back = [this](const std::vector<std::string> & interfaces, const char * cause)
+  {
+    if (
+      !interfaces.empty() && (!resource_manager_->prepare_command_mode_switch({}, interfaces) ||
+                              !resource_manager_->perform_command_mode_switch({}, interfaces)))
+    {
+      RCLCPP_ERROR(get_logger(), "Error switching back the interfaces in the hardware %s.", cause);
+    }
+  };
   if (
     !is_successful && strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT)
   {
@@ -2931,40 +2939,18 @@ void ControllerManager::activate_controllers(
       "activated controllers because the switch strictness is set to STRICT.");
     // deactivate all controllers that were activated in this switch
     deactivate_controllers(rt_controller_list, controllers_to_activate);
-    if (
-      !resource_manager_->prepare_command_mode_switch(
-        {}, switch_params_.activate_command_interface_request) ||
-      !resource_manager_->perform_command_mode_switch(
-        {}, switch_params_.activate_command_interface_request))
-    {
-      RCLCPP_ERROR(
-        get_logger(),
-        "Error switching back the interfaces in the hardware when the controller activation "
-        "failed.");
-    }
+    switch_back(
+      switch_params_.activate_command_interface_request, "when the controller activation failed");
   }
-  // Stop interface switching, needed for exclusive interfaces
-  else if (
-    !failed_controllers_command_interfaces.empty() &&
-    (!resource_manager_->prepare_command_mode_switch({}, failed_controllers_command_interfaces) ||
-     !resource_manager_->perform_command_mode_switch({}, failed_controllers_command_interfaces)))
+  else
   {
-    RCLCPP_ERROR(
-      get_logger(),
-      "Error switching back the interfaces in the hardware when the controller activation "
-      "failed.");
-  }
-  // Switched back separately, so hardware serving only rolled-back controllers cannot block the
-  // switch back of the interfaces of the controllers that failed to activate.
-  if (
-    !rolled_back_command_interfaces.empty() &&
-    (!resource_manager_->prepare_command_mode_switch({}, rolled_back_command_interfaces) ||
-     !resource_manager_->perform_command_mode_switch({}, rolled_back_command_interfaces)))
-  {
-    RCLCPP_ERROR(
-      get_logger(),
-      "Error switching back the interfaces in the hardware for the controllers deactivated after "
-      "a controller failed to activate.");
+    // Stop interface switching, needed for exclusive interfaces
+    switch_back(failed_controllers_command_interfaces, "when the controller activation failed");
+    // Separately, so hardware serving only rolled-back controllers cannot block the switch back of
+    // the interfaces of the controllers that failed to activate.
+    switch_back(
+      rolled_back_command_interfaces,
+      "for the controllers deactivated after a controller failed to activate");
   }
 }
 
