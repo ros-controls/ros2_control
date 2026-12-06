@@ -165,8 +165,6 @@ return_type ControllerInterfaceBase::init(
           "update_rate",
           static_cast<int64_t>(impl_->ctrl_itf_params_.controller_manager_update_rate)));
     }
-    auto_declare<std::vector<std::string>>("remap.command_interfaces", {});
-    auto_declare<std::vector<std::string>>("remap.state_interfaces", {});
   }
   catch (const std::exception & e)
   {
@@ -302,15 +300,13 @@ const rclcpp_lifecycle::State & ControllerInterfaceBase::configure()
     }
     impl_->is_async_ = base_params.is_async;
 
-    const auto & node = get_node();
+    const auto & logger = get_node()->get_logger();
     if (
       !parse_remap(
-        node->get_logger(), "remap.command_interfaces",
-        node->get_parameter("remap.command_interfaces").as_string_array(),
+        logger, "remap.command_interfaces", base_params.remap.command_interfaces,
         impl_->command_interfaces_remap_) ||
       !parse_remap(
-        node->get_logger(), "remap.state_interfaces",
-        node->get_parameter("remap.state_interfaces").as_string_array(),
+        logger, "remap.state_interfaces", base_params.remap.state_interfaces,
         impl_->state_interfaces_remap_))
     {
       return get_lifecycle_state();

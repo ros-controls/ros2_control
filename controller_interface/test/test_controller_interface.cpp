@@ -154,6 +154,23 @@ TEST(TestableControllerInterface, remap_parameters_are_parsed_on_configure)
   rclcpp::shutdown();
 }
 
+TEST(TestableControllerInterface, remap_parameters_are_documented)
+{
+  rclcpp::init(0, nullptr);
+  TestableControllerInterface controller;
+  init_controller(controller);
+
+  for (const auto & name : {"remap.command_interfaces", "remap.state_interfaces"})
+  {
+    const auto descriptor = controller.get_node()->describe_parameter(name);
+    EXPECT_EQ(descriptor.type, rcl_interfaces::msg::ParameterType::PARAMETER_STRING_ARRAY) << name;
+    EXPECT_FALSE(descriptor.description.empty()) << name;
+  }
+
+  controller.get_node()->shutdown();
+  rclcpp::shutdown();
+}
+
 class RemapParamErrorTest : public ::testing::TestWithParam<std::vector<std::string>>
 {
 };
