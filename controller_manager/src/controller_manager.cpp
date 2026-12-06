@@ -31,6 +31,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -2706,6 +2707,9 @@ void ControllerManager::activate_controllers(
   const std::vector<std::string> & controllers_to_activate, int strictness)
 {
   std::vector<std::string> failed_controllers_command_interfaces;
+  // controllers activated in this switch with the command and state interfaces they claimed
+  std::vector<std::tuple<std::string, std::vector<std::string>, std::vector<std::string>>>
+    activated_controllers;
   bool is_successful = true;
   // Make all chainable interfaces available before activating controllers
   for (const auto & controller_name : controllers_to_activate)
@@ -2865,6 +2869,51 @@ void ControllerManager::activate_controllers(
       // make all the exported interfaces of the controller available
       resource_manager_->make_controller_exported_state_interfaces_available(controller_name);
       resource_manager_->make_controller_reference_interfaces_available(controller_name);
+    }
+    activated_controllers.emplace_back(
+      controller_name, command_interface_names, state_interface_names);
+  }
+  if (
+    !is_successful && strictness != controller_manager_msgs::srv::SwitchController::Request::STRICT)
+  {
+    // A chainable controller that failed to activate withdrew the interfaces it exported, but
+    // controllers activated earlier in this switch may already hold loans on them. Deactivate
+    // those, until no further rollback withdraws more interfaces.
+    bool rolled_back = true;
+    while (rolled_back)
+    {
+      rolled_back = false;
+      for (auto & [name, command_names, state_names] : activated_controllers)
+      {
+        if (name.empty())  // already rolled back
+        {
+          continue;
+        }
+        const bool lost_interface =
+          std::any_of(
+            command_names.begin(), command_names.end(), [this](const std::string & itf)
+            { return !resource_manager_->command_interface_is_available(itf); }) ||
+          std::any_of(
+            state_names.begin(), state_names.end(), [this](const std::string & itf)
+            { return !resource_manager_->state_interface_is_available(itf); });
+        if (!lost_interface)
+        {
+          continue;
+        }
+        RCLCPP_ERROR(
+          get_logger(),
+          "Deactivating controller '%s' as interfaces it claimed are no longer available after "
+          "a controller failed to activate.",
+          name.c_str());
+        deactivate_controllers(rt_controller_list, {name});
+        // only interfaces still available can have their command mode switched back
+        std::copy_if(
+          command_names.begin(), command_names.end(),
+          std::back_inserter(failed_controllers_command_interfaces), [this](const std::string & itf)
+          { return resource_manager_->command_interface_is_available(itf); });
+        name.clear();
+        rolled_back = true;
+      }
     }
   }
   if (
