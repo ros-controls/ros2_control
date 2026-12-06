@@ -49,8 +49,10 @@ TEST(TestHelper, test_helper_methods)
   const std::string dd_str = "dd";
   ASSERT_FALSE(ros2_control::has_item(vec, dd_str));
   ASSERT_EQ(vec.size(), 3u);
-  ros2_control::add_item(vec, dd_str);
+  ASSERT_TRUE(ros2_control::add_item(vec, dd_str));
   ASSERT_TRUE(ros2_control::has_item(vec, dd_str));
+  ASSERT_EQ(vec.size(), 4u);
+  ASSERT_FALSE(ros2_control::add_item(vec, dd_str));
   ASSERT_EQ(vec.size(), 4u);
   ASSERT_TRUE(ros2_control::remove_item(vec, dd_str));
   ASSERT_FALSE(ros2_control::has_item(vec, dd_str));
