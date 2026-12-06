@@ -60,13 +60,12 @@ public:
     interface_name_(alias_name),
     deleter_(std::forward<Deleter>(deleter))
   {
+    // without an alias the getters read the handle's names, so no strings are copied here
     if (alias_name == state_interface->get_name())
     {
-      // keep the handle's split, e.g. chained reference interfaces have prefix "<controller>"
-      prefix_name_ = state_interface->get_prefix_name();
-      short_interface_name_ = state_interface->get_interface_name();
       return;
     }
+    is_alias_ = true;
     const auto pos = alias_name.rfind('/');
     // npos + 1 wraps to 0, so a name without '/' becomes the interface name with an empty prefix
     prefix_name_ = (pos == std::string::npos) ? std::string() : alias_name.substr(0, pos);
@@ -103,9 +102,15 @@ public:
   /// remapped.
   const std::string & get_name() const { return interface_name_; }
 
-  const std::string & get_interface_name() const { return short_interface_name_; }
+  const std::string & get_interface_name() const
+  {
+    return is_alias_ ? short_interface_name_ : state_interface_->get_interface_name();
+  }
 
-  const std::string & get_prefix_name() const { return prefix_name_; }
+  const std::string & get_prefix_name() const
+  {
+    return is_alias_ ? prefix_name_ : state_interface_->get_prefix_name();
+  }
 
   /// Name of the underlying handle that is actually read or written.
   const std::string & get_handle_name() const { return state_interface_->get_name(); }
@@ -160,6 +165,8 @@ public:
 protected:
   StateInterface::ConstSharedPtr state_interface_;
   std::string interface_name_;
+  // only set for an alias; otherwise the getters read the handle
+  bool is_alias_ = false;
   std::string prefix_name_;
   std::string short_interface_name_;
   Deleter deleter_;
