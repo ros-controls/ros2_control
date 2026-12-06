@@ -33,7 +33,7 @@ from unittest import mock
 from sensor_msgs.msg import JointState
 
 import rclpy
-from controller_manager.test_utils import (
+from controller_manager_testing.test_utils import (
     check_controllers_running,
     check_if_js_published,
 )
@@ -76,7 +76,8 @@ class TestFixture(unittest.TestCase):
         thread.start()
         check_if_js_published("/joint_states", ["joint0"])
 
-    # Note: Other test cases are in test_ros2_control_node_launch.py
+    # Note: The other helpers are tested in test_check_controllers_running.py and in
+    # controller_manager/test/test_ros2_control_node_launch.py
 
 
 class TestCheckControllersRunningNamespace(unittest.TestCase):
@@ -87,20 +88,22 @@ class TestCheckControllersRunningNamespace(unittest.TestCase):
         node.get_node_names_and_namespaces.return_value = [("ctrl", graph_ns)]
         response = mock.Mock(controller=[ControllerState(name="ctrl", state="active")])
         with mock.patch(
-            "controller_manager.test_utils.list_controllers", return_value=response
-        ) as list_controllers:
+            "controller_manager_testing.test_utils._list_controllers", return_value=response
+        ):
             check_controllers_running(node, ["ctrl"], namespace=namespace, timeout=0.5)
-        return list_controllers.call_args.args[1]
+        return node.create_client.call_args.args[1]
 
     def test_empty_namespace(self):
-        self.assertEqual(self._check("", "/"), "/controller_manager")
+        self.assertEqual(self._check("", "/"), "/controller_manager/list_controllers")
 
     def test_root_namespace(self):
         # "/" must match the root namespace in the graph, not be stripped to ""
-        self.assertEqual(self._check("/", "/"), "/controller_manager")
+        self.assertEqual(self._check("/", "/"), "/controller_manager/list_controllers")
 
     def test_named_namespace_is_absolute(self):
         # A relative name would be resolved against the test node's namespace, not the target one
         for namespace in ["robot", "/robot", "robot/", "/robot/"]:
             with self.subTest(namespace=namespace):
-                self.assertEqual(self._check(namespace, "/robot"), "/robot/controller_manager")
+                self.assertEqual(
+                    self._check(namespace, "/robot"), "/robot/controller_manager/list_controllers"
+                )
