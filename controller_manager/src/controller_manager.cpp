@@ -2906,15 +2906,20 @@ void ControllerManager::activate_controllers(
           "a controller failed to activate.",
           name.c_str());
         deactivate_controllers(rt_controller_list, {name});
-        // only interfaces still available can have their command mode switched back
-        std::copy_if(
-          command_names.begin(), command_names.end(),
-          std::back_inserter(failed_controllers_command_interfaces), [this](const std::string & itf)
-          { return resource_manager_->command_interface_is_available(itf); });
+        failed_controllers_command_interfaces.insert(
+          failed_controllers_command_interfaces.end(), command_names.begin(), command_names.end());
         name.clear();
         rolled_back = true;
       }
     }
+    // A later rollback can withdraw an interface queued by an earlier one, and the resource
+    // manager rejects the whole mode switch if any interface is unavailable.
+    failed_controllers_command_interfaces.erase(
+      std::remove_if(
+        failed_controllers_command_interfaces.begin(), failed_controllers_command_interfaces.end(),
+        [this](const std::string & itf)
+        { return !resource_manager_->command_interface_is_available(itf); }),
+      failed_controllers_command_interfaces.end());
   }
   if (
     !is_successful && strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT)
