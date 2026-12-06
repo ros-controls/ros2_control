@@ -3280,23 +3280,22 @@ TEST_F(
   cm_->add_controller(
     consumer, test_controller::TEST_CONTROLLER_NAME, test_controller::TEST_CONTROLLER_CLASS_NAME);
 
-  ControllerManagerRunner cm_runner(this);
-  for (const auto & name :
-       {provider_name, middle_name, std::string(test_controller::TEST_CONTROLLER_NAME)})
   {
-    ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(name));
+    ControllerManagerRunner cm_runner(this);
+    for (const auto & name :
+         {provider_name, middle_name, std::string(test_controller::TEST_CONTROLLER_NAME)})
+    {
+      ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(name));
+    }
   }
 
   // consumers first, so they are activated before the provider fails
   const std::vector<std::string> start_controllers = {
     test_controller::TEST_CONTROLLER_NAME, middle_name, provider_name};
-  auto switch_future = std::async(
-    std::launch::async, &controller_manager::ControllerManager::switch_controller, cm_,
+  switch_test_controllers(
     start_controllers, std::vector<std::string>{},
-    controller_manager_msgs::srv::SwitchController::Request::BEST_EFFORT, true,
-    rclcpp::Duration(0, 0));
-  ASSERT_EQ(std::future_status::ready, switch_future.wait_for(std::chrono::milliseconds(100)));
-  EXPECT_EQ(controller_interface::return_type::ERROR, switch_future.get());
+    controller_manager_msgs::srv::SwitchController::Request::BEST_EFFORT,
+    std::future_status::timeout, controller_interface::return_type::ERROR);
 
   EXPECT_EQ(
     lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED, provider->get_lifecycle_state().id());
@@ -3306,13 +3305,14 @@ TEST_F(
 
   // a claim left behind by the rollback would make the retry fail with a resource conflict
   provider->fail_on_activate = false;
-  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(provider_name));
-  switch_future = std::async(
-    std::launch::async, &controller_manager::ControllerManager::switch_controller, cm_,
+  {
+    ControllerManagerRunner cm_runner(this);
+    ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(provider_name));
+  }
+  switch_test_controllers(
     start_controllers, std::vector<std::string>{},
-    controller_manager_msgs::srv::SwitchController::Request::STRICT, true, rclcpp::Duration(0, 0));
-  ASSERT_EQ(std::future_status::ready, switch_future.wait_for(std::chrono::milliseconds(100)));
-  EXPECT_EQ(controller_interface::return_type::OK, switch_future.get());
+    controller_manager_msgs::srv::SwitchController::Request::STRICT, std::future_status::timeout,
+    controller_interface::return_type::OK);
   EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, provider->get_lifecycle_state().id());
   EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, middle->get_lifecycle_state().id());
   EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, consumer->get_lifecycle_state().id());
@@ -3363,26 +3363,23 @@ TEST_F(
   cm_->add_controller(middle, middle_name, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
   cm_->add_controller(consumer, consumer_name, test_controller::TEST_CONTROLLER_CLASS_NAME);
 
-  ControllerManagerRunner cm_runner(this);
-  for (const auto & name : {observer_name, provider_name, middle_name, consumer_name})
   {
-    ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(name));
+    ControllerManagerRunner cm_runner(this);
+    for (const auto & name : {observer_name, provider_name, middle_name, consumer_name})
+    {
+      ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(name));
+    }
   }
-  auto switch_future = std::async(
-    std::launch::async, &controller_manager::ControllerManager::switch_controller, cm_,
+  switch_test_controllers(
     std::vector<std::string>{observer_name}, std::vector<std::string>{},
-    controller_manager_msgs::srv::SwitchController::Request::STRICT, true, rclcpp::Duration(0, 0));
-  ASSERT_EQ(std::future_status::ready, switch_future.wait_for(std::chrono::milliseconds(100)));
-  ASSERT_EQ(controller_interface::return_type::OK, switch_future.get());
+    controller_manager_msgs::srv::SwitchController::Request::STRICT, std::future_status::timeout,
+    controller_interface::return_type::OK);
   const double before = observer->get_state_interface_data().at(0);
 
-  switch_future = std::async(
-    std::launch::async, &controller_manager::ControllerManager::switch_controller, cm_,
+  switch_test_controllers(
     std::vector<std::string>{consumer_name, middle_name, provider_name}, std::vector<std::string>{},
-    controller_manager_msgs::srv::SwitchController::Request::BEST_EFFORT, true,
-    rclcpp::Duration(0, 0));
-  ASSERT_EQ(std::future_status::ready, switch_future.wait_for(std::chrono::milliseconds(100)));
-  EXPECT_EQ(controller_interface::return_type::ERROR, switch_future.get());
+    controller_manager_msgs::srv::SwitchController::Request::BEST_EFFORT,
+    std::future_status::timeout, controller_interface::return_type::ERROR);
   EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, middle->get_lifecycle_state().id());
   EXPECT_EQ(
     lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, consumer->get_lifecycle_state().id());
@@ -3448,26 +3445,23 @@ TEST_F(
     provider, provider_name, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
   cm_->add_controller(consumer, consumer_name, test_controller::TEST_CONTROLLER_CLASS_NAME);
 
-  ControllerManagerRunner cm_runner(this);
-  for (const auto & name : {observer_name, provider_name, consumer_name})
   {
-    ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(name));
+    ControllerManagerRunner cm_runner(this);
+    for (const auto & name : {observer_name, provider_name, consumer_name})
+    {
+      ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(name));
+    }
   }
-  auto switch_future = std::async(
-    std::launch::async, &controller_manager::ControllerManager::switch_controller, cm_,
+  switch_test_controllers(
     std::vector<std::string>{observer_name}, std::vector<std::string>{},
-    controller_manager_msgs::srv::SwitchController::Request::STRICT, true, rclcpp::Duration(0, 0));
-  ASSERT_EQ(std::future_status::ready, switch_future.wait_for(std::chrono::milliseconds(100)));
-  ASSERT_EQ(controller_interface::return_type::OK, switch_future.get());
+    controller_manager_msgs::srv::SwitchController::Request::STRICT, std::future_status::timeout,
+    controller_interface::return_type::OK);
   const double before = observer->get_state_interface_data().at(0);
 
-  switch_future = std::async(
-    std::launch::async, &controller_manager::ControllerManager::switch_controller, cm_,
+  switch_test_controllers(
     std::vector<std::string>{consumer_name, provider_name}, std::vector<std::string>{},
-    controller_manager_msgs::srv::SwitchController::Request::BEST_EFFORT, true,
-    rclcpp::Duration(0, 0));
-  ASSERT_EQ(std::future_status::ready, switch_future.wait_for(std::chrono::milliseconds(100)));
-  EXPECT_EQ(controller_interface::return_type::ERROR, switch_future.get());
+    controller_manager_msgs::srv::SwitchController::Request::BEST_EFFORT,
+    std::future_status::timeout, controller_interface::return_type::ERROR);
   EXPECT_EQ(
     lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, consumer->get_lifecycle_state().id());
   // one mode switch (+0.101) to start joint1/position for the provider, one to stop it again
