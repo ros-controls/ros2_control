@@ -144,6 +144,38 @@ TEST_F(TestInterfaceRemapping, remap_with_all_configuration_fails_configure)
   EXPECT_EQ(controller_interface::return_type::ERROR, cm_->configure_controller(CONTROLLER_NAME));
 }
 
+TEST_F(TestInterfaceRemapping, swapped_and_identity_remaps_are_valid)
+{
+  controller_->set_command_interface_configuration(
+    {interface_configuration_type::INDIVIDUAL,
+     {"joint2/velocity", "joint3/velocity", "joint1/position"}});
+  set_remap(
+    "remap.command_interfaces",
+    {"joint2/velocity:=joint3/velocity", "joint3/velocity:=joint2/velocity",
+     "joint1/position:=joint1/position"});
+
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(CONTROLLER_NAME));
+  ASSERT_EQ(controller_interface::return_type::OK, switch_controllers({CONTROLLER_NAME}, {}));
+
+  ASSERT_EQ(controller_->command_loans().size(), 3u);
+  for (const auto & loan : controller_->command_loans())
+  {
+    if (loan.get_name() == "joint2/velocity")
+    {
+      EXPECT_EQ(loan.get_handle_name(), "joint3/velocity");
+    }
+    else if (loan.get_name() == "joint3/velocity")
+    {
+      EXPECT_EQ(loan.get_handle_name(), "joint2/velocity");
+    }
+    else
+    {
+      EXPECT_EQ(loan.get_name(), "joint1/position");
+      EXPECT_EQ(loan.get_handle_name(), "joint1/position");
+    }
+  }
+}
+
 TEST_F(TestInterfaceRemapping, two_names_remapped_to_same_target_fails_configure)
 {
   controller_->set_command_interface_configuration(

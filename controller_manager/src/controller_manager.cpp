@@ -1802,12 +1802,14 @@ controller_interface::return_type ControllerManager::configure_controller(
           controller_name.c_str(), kind, requested.c_str());
         return false;
       }
-      // checked here too, as unavailable INDIVIDUAL_BEST_EFFORT names skip the uniqueness check
-      const bool target_requested = ros2_control::has_item(cfg.names, target);
-      const bool target_shared = std::any_of(
-        remap.begin(), remap.end(),
-        [&](const auto & other) { return other.first != requested && other.second == target; });
-      if (target_requested || target_shared)
+    }
+    // checked on all names, as unavailable INDIVIDUAL_BEST_EFFORT names skip the later check
+    std::vector<std::string> claimed_names;
+    claimed_names.reserve(cfg.names.size());
+    for (const auto & name : cfg.names)
+    {
+      const auto & target = remapped_name(remap, name);
+      if (!ros2_control::add_item(claimed_names, target))
       {
         RCLCPP_ERROR(
           get_logger(),
