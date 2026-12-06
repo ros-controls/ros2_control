@@ -63,11 +63,14 @@ bool parse_remap(
   for (const auto & entry : entries)
   {
     const auto pos = entry.find(separator);
-    if (pos == std::string::npos || pos == 0 || pos + separator.size() == entry.size())
+    // the target must be '<prefix>/<interface>', as the controller manager splits it at '/'
+    if (
+      pos == std::string::npos || pos == 0 || pos + separator.size() == entry.size() ||
+      entry.find('/', pos + separator.size()) == std::string::npos)
     {
       RCLCPP_ERROR(
-        logger, "Invalid entry '%s' in '%s', expected '<requested>:=<target>'.", entry.c_str(),
-        param_name.c_str());
+        logger, "Invalid entry '%s' in '%s', expected '<requested>:=<prefix>/<interface>'.",
+        entry.c_str(), param_name.c_str());
       return false;
     }
     const auto [it, inserted] =
