@@ -192,7 +192,10 @@ INSTANTIATE_TEST_SUITE_P(
     std::vector<std::string>{"joint1/effort"}, std::vector<std::string>{":=joint1/torque"},
     std::vector<std::string>{"joint1/effort:="},
     std::vector<std::string>{"joint1/effort:=joint1/torque", "joint1/effort:=joint1/current"},
-    std::vector<std::string>{"joint1/effort:=joint1_torque"}));
+    std::vector<std::string>{"joint1/effort:=joint1_torque"},
+    std::vector<std::string>{"joint1/effort:=/torque"},
+    std::vector<std::string>{"joint1/effort:=joint1/"},
+    std::vector<std::string>{"joint1/effort:=/"}));
 
 TEST(TestableControllerInterface, setting_update_rate_in_configure)
 {
