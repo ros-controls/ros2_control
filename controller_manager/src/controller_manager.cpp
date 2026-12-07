@@ -2912,14 +2912,17 @@ void ControllerManager::activate_controllers(
         rolled_back = true;
       }
     }
-    // A later rollback can withdraw an interface queued by an earlier one, and the resource
-    // manager rejects the whole mode switch if any interface is unavailable.
-    rolled_back_command_interfaces.erase(
-      std::remove_if(
-        rolled_back_command_interfaces.begin(), rolled_back_command_interfaces.end(),
-        [this](const std::string & itf)
-        { return !resource_manager_->command_interface_is_available(itf); }),
-      rolled_back_command_interfaces.end());
+    // A failure or rollback can withdraw an interface queued for stopping earlier, and the
+    // resource manager rejects the whole mode switch if any interface is unavailable.
+    for (auto * interfaces :
+         {&failed_controllers_command_interfaces, &rolled_back_command_interfaces})
+    {
+      interfaces->erase(
+        std::remove_if(
+          interfaces->begin(), interfaces->end(), [this](const std::string & itf)
+          { return !resource_manager_->command_interface_is_available(itf); }),
+        interfaces->end());
+    }
   }
   const auto switch_back = [this](const std::vector<std::string> & interfaces, const char * cause)
   {
