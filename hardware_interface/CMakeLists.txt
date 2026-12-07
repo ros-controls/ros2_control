@@ -140,6 +140,6 @@ install(
 )
 
 ament_export_targets(export_hardware_interface HAS_LIBRARY_TARGET)
-ament_export_dependencies(${THIS_PACKAGE_INCLUDE_DEPENDS})
+ament_export_dependencies(urdf realtime_tools joint_limits control_msgs pal_statistics)
 ament_package()
 ament_generate_version_header(${PROJECT_NAME})
