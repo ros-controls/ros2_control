@@ -73,5 +73,4 @@ if(BUILD_TESTING)
 
 endif()
 
-ament_export_dependencies(${THIS_PACKAGE_INCLUDE_DEPENDS})
 ament_package()
