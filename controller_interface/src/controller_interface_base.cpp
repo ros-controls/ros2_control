@@ -111,6 +111,16 @@ return_type ControllerInterfaceBase::init(
 
   try
   {
+    // With automatically_declare_parameters_from_overrides, the overrides are already declared
+    // without the generated descriptors, and the ParamListener skips declared parameters.
+    // Undeclare them so that it declares them again from the overrides, with its descriptors.
+    for (const auto & name : {"update_rate", "is_async", "type"})
+    {
+      if (impl_->node_->has_parameter(name))
+      {
+        impl_->node_->undeclare_parameter(name);
+      }
+    }
     impl_->param_listener_ =
       std::make_shared<controller_interface_base::ParamListener>(impl_->node_);
     // GPL defaults are static: report the controller manager's rate unless the user set one
