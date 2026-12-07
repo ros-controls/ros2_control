@@ -220,7 +220,12 @@ def test_unreachable_controller_manager_does_not_block(plugin, cm, unresponsive)
 
 def test_ignores_responses_of_previous_controller_manager(plugin, cm, monkeypatch):
     select_and_wait(plugin, "/fake_controller_manager")
-    assert wait_for(lambda: not plugin._ctrl_update_pending and not plugin._hw_update_pending)
+    # The rows prove that the client is ready, a timed out request clears the pending flag too
+    assert wait_for(
+        lambda: plugin._hw_components
+        and not plugin._ctrl_update_pending
+        and not plugin._hw_update_pending
+    )
     srv_name = "/fake_controller_manager/list_hardware_components"
     completed = threading.Event()
     plugin._service_done.connect(
