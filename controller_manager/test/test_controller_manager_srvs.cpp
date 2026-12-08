@@ -496,8 +496,7 @@ TEST_F(TestControllerManagerSrvs, duplicate_load_does_not_duplicate_statistics)
   ASSERT_NE(nullptr, cm_->load_controller(controller_name));
   ASSERT_EQ(nullptr, cm_->load_controller(controller_name));
 
-  auto statistics_registry =
-    pal_statistics::getRegistry(hardware_interface::CM_STATISTICS_KEY);
+  auto statistics_registry = pal_statistics::getRegistry(hardware_interface::CM_STATISTICS_KEY);
   ASSERT_NE(nullptr, statistics_registry);
   const auto statistics_msg = statistics_registry->createMsg();
   const std::string sample_count_name = controller_name + ".stats/periodicity/sample_count";
@@ -505,6 +504,27 @@ TEST_F(TestControllerManagerSrvs, duplicate_load_does_not_duplicate_statistics)
     1u, std::count_if(
           statistics_msg.statistics.begin(), statistics_msg.statistics.end(),
           [&](const auto & statistic) { return statistic.name == sample_count_name; }));
+}
+
+TEST_F(TestControllerManagerSrvs, failed_load_does_not_register_statistics)
+{
+  const std::string controller_name = test_controller::TEST_CONTROLLER_NAME;
+  cm_->set_parameter(
+    rclcpp::Parameter(controller_name + ".type", test_controller::TEST_CONTROLLER_CLASS_NAME));
+  // A controller cannot be its own fallback, so loading fails after the plugin is created
+  cm_->set_parameter(
+    rclcpp::Parameter(
+      controller_name + ".fallback_controllers", std::vector<std::string>{controller_name}));
+  ASSERT_EQ(nullptr, cm_->load_controller(controller_name));
+
+  auto statistics_registry = pal_statistics::getRegistry(hardware_interface::CM_STATISTICS_KEY);
+  ASSERT_NE(nullptr, statistics_registry);
+  const auto statistics_msg = statistics_registry->createMsg();
+  const std::string stats_prefix = controller_name + ".stats/";
+  EXPECT_EQ(
+    0u, std::count_if(
+          statistics_msg.statistics.begin(), statistics_msg.statistics.end(),
+          [&](const auto & statistic) { return statistic.name.rfind(stats_prefix, 0) == 0; }));
 }
 
 TEST_F(TestControllerManagerSrvs, cleanup_controller_srv)
