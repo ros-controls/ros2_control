@@ -66,7 +66,6 @@ class FakeControllerManager:
         )
         self.calls = []
         self.load_ok = load_ok
-        self.list_requests = 0
         self.release = None  # if set, list services block until it is set
         self.configure_release = None  # if set, configure_controller blocks until it is set
 
@@ -78,14 +77,12 @@ class FakeControllerManager:
         self.node.create_service(ConfigureController, "~/configure_controller", self._configure)
 
     def _list_controllers(self, request, response):
-        self.list_requests += 1
         if self.release is not None:
             self.release.wait()
         response.controller = [ControllerState(name="ctrl", state="active")]
         return response
 
     def _list_hw_components(self, request, response):
-        self.list_requests += 1
         if self.release is not None:
             self.release.wait()
         response.component = [HardwareComponentState(name="hw")]
@@ -221,16 +218,39 @@ def test_unreachable_controller_manager_does_not_block(plugin, cm, unresponsive)
     assert list(plugin._node.clients) == []
 
 
-def test_ignores_responses_of_previous_controller_manager(plugin, cm):
-    cm.release = threading.Event()
-    select(plugin, "/fake_controller_manager")
-    assert wait_for(lambda: cm.list_requests > 0)
+def test_ignores_responses_of_previous_controller_manager(plugin, cm, monkeypatch):
+    select_and_wait(plugin, "/fake_controller_manager")
+    # The rows prove that the client is ready, a timed out request clears the pending flag too
+    assert wait_for(
+        lambda: plugin._hw_components
+        and not plugin._ctrl_update_pending
+        and not plugin._hw_update_pending
+    )
+    srv_name = "/fake_controller_manager/list_hardware_components"
+    completed = threading.Event()
+    plugin._service_done.connect(
+        lambda done_client, *args: done_client.srv_name == srv_name and completed.set(),
+        Qt.ConnectionType.DirectConnection,
+    )
+    # The client is ready, so the request is sent without processing Qt events. Its response sets
+    # the rows directly, unlike list_controllers, whose parameter queries the switch drops.
+    plugin._update_hw_components()
+    # Let the response arrive without handling it in the GUI thread. Answering after the switch
+    # instead would block this process: rmw_fastrtps waits up to 10 s for the destroyed client
+    # while rclpy holds the GIL.
+    assert completed.wait(timeout=5.0)
     select(plugin, "/does_not_exist")
-    cm.release.set()
+    # The deselection clears the rows, so record every update
+    shown = []
+    show_hw_components = plugin._show_hw_components
+    monkeypatch.setattr(
+        plugin,
+        "_show_hw_components",
+        lambda: shown.append(plugin._hw_components) or show_hw_components(),
+    )
 
     assert wait_for(lambda: deselected(plugin), timeout=4 * TIMEOUT)
-    assert plugin._controllers == []
-    assert plugin._hw_components == []
+    assert not wait_for(lambda: any(shown), timeout=2 * TIMEOUT)
 
 
 def test_steps_are_called_in_order(plugin, cm):
