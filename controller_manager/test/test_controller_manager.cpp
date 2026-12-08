@@ -3244,6 +3244,298 @@ TEST_F(
   }
 }
 
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_best_effort_rolls_back_consumers_activated_before_failing_provider)
+{
+  const std::string provider_name = "provider";
+  const std::string middle_name = "middle";
+  controller_interface::InterfaceConfiguration cmd_itfs_cfg;
+  controller_interface::InterfaceConfiguration itfs_cfg;
+  cmd_itfs_cfg.type = controller_interface::interface_configuration_type::INDIVIDUAL;
+  itfs_cfg.type = controller_interface::interface_configuration_type::INDIVIDUAL;
+  itfs_cfg.names = {"joint2/velocity"};
+
+  auto provider = std::make_shared<test_chainable_controller::TestChainableController>();
+  cmd_itfs_cfg.names = {"joint1/position"};
+  provider->set_command_interface_configuration(cmd_itfs_cfg);
+  provider->set_state_interface_configuration(itfs_cfg);
+  provider->set_reference_interface_names({"modified_joint1/position"});
+  provider->fail_on_activate = true;
+
+  auto middle = std::make_shared<test_chainable_controller::TestChainableController>();
+  cmd_itfs_cfg.names = {provider_name + "/modified_joint1/position"};
+  middle->set_command_interface_configuration(cmd_itfs_cfg);
+  middle->set_state_interface_configuration(itfs_cfg);
+  middle->set_reference_interface_names({"modified_joint1/position"});
+
+  auto consumer = std::make_shared<test_controller::TestController>();
+  cmd_itfs_cfg.names = {middle_name + "/modified_joint1/position"};
+  consumer->set_command_interface_configuration(cmd_itfs_cfg);
+  consumer->set_state_interface_configuration(itfs_cfg);
+
+  cm_->add_controller(
+    provider, provider_name, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(middle, middle_name, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(
+    consumer, test_controller::TEST_CONTROLLER_NAME, test_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    for (const auto & name :
+         {provider_name, middle_name, std::string(test_controller::TEST_CONTROLLER_NAME)})
+    {
+      ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(name));
+    }
+  }
+
+  // consumers first, so they are activated before the provider fails
+  const std::vector<std::string> start_controllers = {
+    test_controller::TEST_CONTROLLER_NAME, middle_name, provider_name};
+  switch_test_controllers(
+    start_controllers, std::vector<std::string>{},
+    controller_manager_msgs::srv::SwitchController::Request::BEST_EFFORT,
+    std::future_status::timeout, controller_interface::return_type::ERROR);
+
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED, provider->get_lifecycle_state().id());
+  EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, middle->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, consumer->get_lifecycle_state().id());
+
+  // a claim left behind by the rollback would make the retry fail with a resource conflict
+  provider->fail_on_activate = false;
+  {
+    ControllerManagerRunner cm_runner(this);
+    ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(provider_name));
+  }
+  switch_test_controllers(
+    start_controllers, std::vector<std::string>{},
+    controller_manager_msgs::srv::SwitchController::Request::STRICT, std::future_status::timeout,
+    controller_interface::return_type::OK);
+  EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, provider->get_lifecycle_state().id());
+  EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, middle->get_lifecycle_state().id());
+  EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, consumer->get_lifecycle_state().id());
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_best_effort_rollback_switches_back_hardware_despite_withdrawn_references)
+{
+  const std::string provider_name = "provider";
+  const std::string middle_name = "middle";
+  const std::string consumer_name = "consumer";
+  const std::string observer_name = "observer";
+  controller_interface::InterfaceConfiguration cmd_itfs_cfg;
+  controller_interface::InterfaceConfiguration itfs_cfg;
+  cmd_itfs_cfg.type = controller_interface::interface_configuration_type::INDIVIDUAL;
+  itfs_cfg.type = controller_interface::interface_configuration_type::INDIVIDUAL;
+
+  // TestActuator increments its joint1/position state on every command mode switch it receives
+  auto observer = std::make_shared<test_controller::TestController>();
+  observer->set_command_interface_configuration(cmd_itfs_cfg);
+  itfs_cfg.names = {"joint1/position"};
+  observer->set_state_interface_configuration(itfs_cfg);
+  itfs_cfg.names = {};
+
+  auto provider = std::make_shared<test_chainable_controller::TestChainableController>();
+  cmd_itfs_cfg.names = {"joint1/position"};
+  provider->set_command_interface_configuration(cmd_itfs_cfg);
+  provider->set_state_interface_configuration(itfs_cfg);
+  provider->set_reference_interface_names({"ref_a", "ref_b"});
+  provider->fail_on_activate = true;
+
+  auto middle = std::make_shared<test_chainable_controller::TestChainableController>();
+  cmd_itfs_cfg.names = {provider_name + "/ref_b"};
+  middle->set_command_interface_configuration(cmd_itfs_cfg);
+  middle->set_state_interface_configuration(itfs_cfg);
+  middle->set_reference_interface_names({"ref"});
+
+  // rolled back before the middle controller, while the middle's reference is still available
+  auto consumer = std::make_shared<test_controller::TestController>();
+  cmd_itfs_cfg.names = {provider_name + "/ref_a", middle_name + "/ref"};
+  consumer->set_command_interface_configuration(cmd_itfs_cfg);
+  consumer->set_state_interface_configuration(itfs_cfg);
+
+  cm_->add_controller(observer, observer_name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(
+    provider, provider_name, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(middle, middle_name, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(consumer, consumer_name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    for (const auto & name : {observer_name, provider_name, middle_name, consumer_name})
+    {
+      ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(name));
+    }
+  }
+  switch_test_controllers(
+    std::vector<std::string>{observer_name}, std::vector<std::string>{},
+    controller_manager_msgs::srv::SwitchController::Request::STRICT, std::future_status::timeout,
+    controller_interface::return_type::OK);
+  const double before = observer->get_state_interface_data().at(0);
+
+  switch_test_controllers(
+    std::vector<std::string>{consumer_name, middle_name, provider_name}, std::vector<std::string>{},
+    controller_manager_msgs::srv::SwitchController::Request::BEST_EFFORT,
+    std::future_status::timeout, controller_interface::return_type::ERROR);
+  EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, middle->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, consumer->get_lifecycle_state().id());
+  // one mode switch (+0.101) to start joint1/position for the provider, one to stop it again
+  EXPECT_NEAR(observer->get_state_interface_data().at(0) - before, 2 * 0.101, 1e-9);
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_best_effort_rollback_switches_back_failed_controller_hardware_despite_withdrawn_references)
+{
+  const std::string provider_name = "provider";
+  const std::string middle_name = "middle";
+  const std::string failing_name = "failing";
+  const std::string observer_name = "observer";
+  controller_interface::InterfaceConfiguration cmd_itfs_cfg;
+  controller_interface::InterfaceConfiguration itfs_cfg;
+  cmd_itfs_cfg.type = controller_interface::interface_configuration_type::INDIVIDUAL;
+  itfs_cfg.type = controller_interface::interface_configuration_type::INDIVIDUAL;
+
+  // TestActuator increments its joint1/position state on every command mode switch it receives
+  auto observer = std::make_shared<test_controller::TestController>();
+  observer->set_command_interface_configuration(cmd_itfs_cfg);
+  itfs_cfg.names = {"joint1/position"};
+  observer->set_state_interface_configuration(itfs_cfg);
+  itfs_cfg.names = {};
+
+  auto provider = std::make_shared<test_chainable_controller::TestChainableController>();
+  provider->set_command_interface_configuration(cmd_itfs_cfg);
+  provider->set_state_interface_configuration(itfs_cfg);
+  provider->set_reference_interface_names({"ref"});
+  provider->fail_on_activate = true;
+
+  auto middle = std::make_shared<test_chainable_controller::TestChainableController>();
+  cmd_itfs_cfg.names = {provider_name + "/ref"};
+  middle->set_command_interface_configuration(cmd_itfs_cfg);
+  middle->set_state_interface_configuration(itfs_cfg);
+  middle->set_reference_interface_names({"ref"});
+
+  // fails itself, with the middle's reference in its stop batch, before the middle is rolled back
+  auto failing = std::make_shared<test_chainable_controller::TestChainableController>();
+  cmd_itfs_cfg.names = {middle_name + "/ref", "joint1/position"};
+  failing->set_command_interface_configuration(cmd_itfs_cfg);
+  failing->set_state_interface_configuration(itfs_cfg);
+  failing->set_reference_interface_names({"ref"});
+  failing->fail_on_activate = true;
+
+  cm_->add_controller(observer, observer_name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(
+    provider, provider_name, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(middle, middle_name, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(failing, failing_name, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    for (const auto & name : {observer_name, provider_name, middle_name, failing_name})
+    {
+      ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(name));
+    }
+  }
+  switch_test_controllers(
+    std::vector<std::string>{observer_name}, std::vector<std::string>{},
+    controller_manager_msgs::srv::SwitchController::Request::STRICT, std::future_status::timeout,
+    controller_interface::return_type::OK);
+  const double before = observer->get_state_interface_data().at(0);
+
+  switch_test_controllers(
+    std::vector<std::string>{failing_name, middle_name, provider_name}, std::vector<std::string>{},
+    controller_manager_msgs::srv::SwitchController::Request::BEST_EFFORT,
+    std::future_status::timeout, controller_interface::return_type::ERROR);
+  EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, middle->get_lifecycle_state().id());
+  // one mode switch (+0.101) to start joint1/position for the failing controller, one to stop it
+  EXPECT_NEAR(observer->get_state_interface_data().at(0) - before, 2 * 0.101, 1e-9);
+}
+
+class TestControllerManagerRollbackRefusedStop
+: public ControllerManagerFixture<controller_manager::ControllerManager>
+{
+public:
+  TestControllerManagerRollbackRefusedStop()
+  : ControllerManagerFixture<controller_manager::ControllerManager>(urdf_with_refusing_system())
+  {
+  }
+
+  static std::string urdf_with_refusing_system()
+  {
+    std::string resources = ros2_control_test_assets::hardware_resources;
+    const std::string plugin = "<plugin>test_system</plugin>";
+    resources.replace(
+      resources.find(plugin), plugin.size(),
+      plugin + R"(<param name="fail_on_prepare_stop">true</param>)");
+    return std::string(ros2_control_test_assets::urdf_head) + resources +
+           std::string(ros2_control_test_assets::urdf_tail);
+  }
+};
+
+TEST_F(
+  TestControllerManagerRollbackRefusedStop,
+  test_best_effort_rollback_stop_refused_by_other_hardware_still_stops_failed_controller)
+{
+  const std::string provider_name = "provider";
+  const std::string consumer_name = "consumer";
+  const std::string observer_name = "observer";
+  controller_interface::InterfaceConfiguration cmd_itfs_cfg;
+  controller_interface::InterfaceConfiguration itfs_cfg;
+  cmd_itfs_cfg.type = controller_interface::interface_configuration_type::INDIVIDUAL;
+  itfs_cfg.type = controller_interface::interface_configuration_type::INDIVIDUAL;
+
+  // TestActuator increments its joint1/position state on every command mode switch it receives
+  auto observer = std::make_shared<test_controller::TestController>();
+  observer->set_command_interface_configuration(cmd_itfs_cfg);
+  itfs_cfg.names = {"joint1/position"};
+  observer->set_state_interface_configuration(itfs_cfg);
+  itfs_cfg.names = {};
+
+  auto provider = std::make_shared<test_chainable_controller::TestChainableController>();
+  cmd_itfs_cfg.names = {"joint1/position"};
+  provider->set_command_interface_configuration(cmd_itfs_cfg);
+  provider->set_state_interface_configuration(itfs_cfg);
+  provider->set_reference_interface_names({"ref"});
+  provider->fail_on_activate = true;
+
+  // joint2/velocity belongs to TestSystem, which refuses to stop it
+  auto consumer = std::make_shared<test_controller::TestController>();
+  cmd_itfs_cfg.names = {provider_name + "/ref", "joint2/velocity"};
+  consumer->set_command_interface_configuration(cmd_itfs_cfg);
+  consumer->set_state_interface_configuration(itfs_cfg);
+
+  cm_->add_controller(observer, observer_name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(
+    provider, provider_name, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(consumer, consumer_name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    for (const auto & name : {observer_name, provider_name, consumer_name})
+    {
+      ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(name));
+    }
+  }
+  switch_test_controllers(
+    std::vector<std::string>{observer_name}, std::vector<std::string>{},
+    controller_manager_msgs::srv::SwitchController::Request::STRICT, std::future_status::timeout,
+    controller_interface::return_type::OK);
+  const double before = observer->get_state_interface_data().at(0);
+
+  switch_test_controllers(
+    std::vector<std::string>{consumer_name, provider_name}, std::vector<std::string>{},
+    controller_manager_msgs::srv::SwitchController::Request::BEST_EFFORT,
+    std::future_status::timeout, controller_interface::return_type::ERROR);
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, consumer->get_lifecycle_state().id());
+  // one mode switch (+0.101) to start joint1/position for the provider, one to stop it again
+  EXPECT_NEAR(observer->get_state_interface_data().at(0) - before, 2 * 0.101, 1e-9);
+}
+
 class TestControllerManagerWithHandlingExceptions
 : public ControllerManagerFixture<controller_manager::ControllerManager>
 {
