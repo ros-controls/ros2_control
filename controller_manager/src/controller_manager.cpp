@@ -2568,23 +2568,18 @@ controller_interface::ControllerInterfaceBaseSharedPtr ControllerManager::add_co
   controller.recent_execution_time_statistics->set_window_duration(
     params_->diagnostics.controllers.window_duration);
   to.emplace_back(controller);
-  const std::string controller_exec_time_prefix =
-    controller.info.name + ".stats/execution_time";
-  const std::string controller_periodicity_prefix =
-    controller.info.name + ".stats/periodicity";
-  auto & added_controller = to.back();
+  const std::string controller_exec_time_prefix = controller.info.name + ".stats/execution_time";
+  const std::string controller_periodicity_prefix = controller.info.name + ".stats/periodicity";
   register_controller_manager_statistics(
-    controller_exec_time_prefix,
-    &added_controller.execution_time_statistics->get_statistics_const_ptr());
+    controller_exec_time_prefix, &controller.execution_time_statistics->get_statistics_const_ptr());
   REGISTER_ENTITY(
     hardware_interface::CM_STATISTICS_KEY, controller_exec_time_prefix + "/current_value",
-    &added_controller.execution_time_statistics->get_current_measurement_const_ptr());
+    &controller.execution_time_statistics->get_current_measurement_const_ptr());
   register_controller_manager_statistics(
-    controller_periodicity_prefix,
-    &added_controller.periodicity_statistics->get_statistics_const_ptr());
+    controller_periodicity_prefix, &controller.periodicity_statistics->get_statistics_const_ptr());
   REGISTER_ENTITY(
     hardware_interface::CM_STATISTICS_KEY, controller_periodicity_prefix + "/current_value",
-    &added_controller.periodicity_statistics->get_current_measurement_const_ptr());
+    &controller.periodicity_statistics->get_current_measurement_const_ptr());
 
   // Destroys the old controllers list when the realtime thread is finished with it.
   RCLCPP_DEBUG(get_logger(), "Realtime switches over to new controller list");
