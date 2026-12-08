@@ -387,12 +387,16 @@ private:
   /**
    * \param[out] failed_command_interfaces command interfaces of the controllers that failed in
    * their activation transition.
+   * \param[out] loaned_interfaces if not null, the names of the command and state interfaces loaned
+   * to each activated controller.
    * \returns false if any controller could not be activated.
    */
   bool try_activate_controllers(
     const std::vector<ControllerSpec> & rt_controller_list,
     const std::vector<std::string> & controllers_to_activate,
-    std::vector<std::string> & failed_command_interfaces);
+    std::vector<std::string> & failed_command_interfaces,
+    std::unordered_map<std::string, std::pair<std::vector<std::string>, std::vector<std::string>>> *
+      loaned_interfaces = nullptr);
 
   std::vector<std::string> get_controller_names();
   std::pair<std::string, std::string> split_command_interface(
