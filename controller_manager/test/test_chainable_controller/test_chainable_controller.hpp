@@ -83,6 +83,9 @@ public:
 
   size_t internal_counter;
   bool fail_on_activate = false;
+  size_t activate_calls = 0;
+  // on_activate returns FAILURE (controller stays inactive) on this call number, 0 for never
+  size_t fail_on_activate_call = 0;
   controller_interface::return_type update_return_value = controller_interface::return_type::OK;
   controller_interface::InterfaceConfiguration cmd_iface_cfg_;
   controller_interface::InterfaceConfiguration state_iface_cfg_;

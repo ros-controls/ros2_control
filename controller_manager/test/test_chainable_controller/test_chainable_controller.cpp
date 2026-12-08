@@ -209,6 +209,10 @@ CallbackReturn TestChainableController::on_activate(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
   verify_internal_lifecycle_id(get_lifecycle_id(), get_lifecycle_state().id());
+  if (++activate_calls == fail_on_activate_call)
+  {
+    return CallbackReturn::FAILURE;
+  }
   if (!is_in_chained_mode())
   {
     auto msg = rt_command_.get();
