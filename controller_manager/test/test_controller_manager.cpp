@@ -3534,6 +3534,7 @@ TEST_F(
         {chainable_name, preceding_name, failing_name}, {chainable_name, preceding_name}));
     EXPECT_NE(
       lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
+    EXPECT_FALSE(chainable->is_in_chained_mode());
     EXPECT_NE(
       lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, preceding->get_lifecycle_state().id());
     EXPECT_TRUE(claimed_interfaces(preceding_name).empty());

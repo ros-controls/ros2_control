@@ -3033,6 +3033,11 @@ void ControllerManager::activate_controllers(
           active_restored_command_interfaces,
           get_command_interfaces_names(found_it->c, resource_manager_));
       }
+      else if (found_it->c->is_chainable())
+      {
+        // a controller that failed its restore keeps the chained mode set before it
+        found_it->c->set_chained_mode(false);
+      }
     }
     std::vector<std::string> interfaces_to_switch_back;
     for (const auto & interface : switch_params_.activate_command_interface_request)
