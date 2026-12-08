@@ -311,6 +311,26 @@ protected:
     const std::vector<ControllerSpec> & rt_controller_list,
     const std::vector<std::string> & controllers_to_activate, int strictness);
 
+  /// Activate chosen controllers from real-time controller list, restoring restarted ones on
+  /// failure.
+  /**
+   * Same as activate_controllers() without \p restarted_controllers. When a STRICT activation
+   * fails, the controllers of \p restarted_controllers that came back up in it are activated again
+   * with BEST_EFFORT, the others are not retried. A restored controller is deactivated again if its
+   * chained mode does not match whether its reference interfaces are used after the restore, or if
+   * it uses a reference interface of a controller that did not come back.
+   *
+   * \param[in] rt_controller_list controllers in the real-time list.
+   * \param[in] controllers_to_activate names of the controller that have to be activated.
+   * \param[in] strictness level of strictness for activation.
+   * \param[in] restarted_controllers controllers that were active before this activation and were
+   * deactivated by the same operation to be restarted.
+   */
+  void activate_controllers(
+    const std::vector<ControllerSpec> & rt_controller_list,
+    const std::vector<std::string> & controllers_to_activate, int strictness,
+    const std::vector<std::string> & restarted_controllers);
+
   void list_controllers_srv_cb(
     const std::shared_ptr<controller_manager_msgs::srv::ListControllers::Request> request,
     std::shared_ptr<controller_manager_msgs::srv::ListControllers::Response> response);
@@ -363,6 +383,17 @@ protected:
   std::unique_ptr<hardware_interface::ResourceManager> resource_manager_ = nullptr;
 
 private:
+  /// Activate the controllers without any rollback or hardware mode switch on failure.
+  /**
+   * \param[out] failed_command_interfaces command interfaces of the controllers that failed in
+   * their activation transition.
+   * \returns false if any controller could not be activated.
+   */
+  bool try_activate_controllers(
+    const std::vector<ControllerSpec> & rt_controller_list,
+    const std::vector<std::string> & controllers_to_activate,
+    std::vector<std::string> & failed_command_interfaces);
+
   std::vector<std::string> get_controller_names();
   std::pair<std::string, std::string> split_command_interface(
     const std::string & command_interface);

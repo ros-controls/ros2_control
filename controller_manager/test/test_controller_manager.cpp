@@ -3369,12 +3369,14 @@ TEST_F(
     EXPECT_EQ(
       lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
 
-    // the chainable controller fails when it is restarted in chained mode, so the STRICT rollback
-    // must not try to activate it again
-    chainable->fail_on_activate = true;
+    // the chainable controller fails once when it is restarted in chained mode and stays inactive,
+    // so it could be activated again, but the STRICT rollback must not retry it
+    const size_t activate_calls = chainable->activate_calls;
+    chainable->fail_on_activate_call = activate_calls + 1;
     controller_interface::return_type ret = controller_interface::return_type::OK;
     EXPECT_NO_THROW(ret = switch_strict({preceding_name}));
     EXPECT_EQ(controller_interface::return_type::ERROR, ret);
+    EXPECT_EQ(activate_calls + 1, chainable->activate_calls);
     EXPECT_NE(
       lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
     EXPECT_NE(
@@ -3457,6 +3459,84 @@ TEST_F(
       lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, preceding->get_lifecycle_state().id());
     EXPECT_EQ(std::vector<std::string>{chained_reference}, claimed_interfaces(preceding_name));
     EXPECT_EQ(std::vector<std::string>{"joint1/position"}, claimed_interfaces(chainable_name));
+  }
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_activation_does_not_keep_chained_controller_without_restored_preceding)
+{
+  const std::string chainable_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string preceding_name = "preceding_controller";
+  const std::string failing_name = "failing_controller";
+  auto chainable = add_chainable_controller(chainable_name, "joint1/position", "1");
+  auto preceding =
+    add_chainable_controller(preceding_name, chainable_name + "/modified_joint1/position", "3");
+  auto failing = add_chainable_controller(failing_name, "joint2/velocity", "4");
+  failing->fail_on_activate = true;
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({chainable_name, preceding_name, failing_name});
+    EXPECT_EQ(
+      controller_interface::return_type::OK, switch_strict({chainable_name, preceding_name}));
+
+    // the preceding controller comes back in the switch but fails when it is restored, so the
+    // chainable controller must not stay active in chained mode without anyone writing its
+    // reference
+    preceding->fail_on_activate_call = preceding->activate_calls + 2;
+    EXPECT_EQ(
+      controller_interface::return_type::ERROR,
+      switch_strict(
+        {chainable_name, preceding_name, failing_name}, {chainable_name, preceding_name}));
+    EXPECT_NE(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, preceding->get_lifecycle_state().id());
+    EXPECT_NE(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
+    EXPECT_FALSE(chainable->is_in_chained_mode());
+    EXPECT_TRUE(claimed_interfaces(chainable_name).empty());
+  }
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_activation_does_not_keep_preceding_controller_without_restored_chainable)
+{
+  const std::string chainable_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string preceding_name = "preceding_controller";
+  const std::string failing_name = "failing_controller";
+  auto chainable = add_chainable_controller(chainable_name, "joint1/position", "1");
+  auto preceding =
+    add_chainable_controller(preceding_name, chainable_name + "/modified_joint1/position", "3");
+  auto failing = add_chainable_controller(failing_name, "joint2/velocity", "4");
+  failing->fail_on_activate = true;
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({chainable_name, preceding_name, failing_name});
+    EXPECT_EQ(
+      controller_interface::return_type::OK, switch_strict({chainable_name, preceding_name}));
+
+    // the chainable controller comes back in the switch but fails when it is restored, so the
+    // preceding controller must not stay active writing to an unavailable reference interface
+    chainable->fail_on_activate_call = chainable->activate_calls + 2;
+    EXPECT_EQ(
+      controller_interface::return_type::ERROR,
+      switch_strict(
+        {chainable_name, preceding_name, failing_name}, {chainable_name, preceding_name}));
+    EXPECT_NE(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
+    EXPECT_NE(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, preceding->get_lifecycle_state().id());
+    EXPECT_TRUE(claimed_interfaces(preceding_name).empty());
   }
 }
 

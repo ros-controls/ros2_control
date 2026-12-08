@@ -2701,12 +2701,25 @@ void ControllerManager::switch_chained_mode(
   }
 }
 
-void ControllerManager::activate_controllers(
+bool ControllerManager::try_activate_controllers(
   const std::vector<ControllerSpec> & rt_controller_list,
-  const std::vector<std::string> & controllers_to_activate, int strictness)
+  const std::vector<std::string> & controllers_to_activate,
+  std::vector<std::string> & failed_controllers_command_interfaces)
 {
-  std::vector<std::string> failed_controllers_command_interfaces;
   bool is_successful = true;
+  // the exported interfaces were made available before the activation, a controller that is not
+  // activated must not leave them available to its preceding controllers
+  const auto make_exported_interfaces_unavailable =
+    [this](
+      const controller_interface::ControllerInterfaceBaseSharedPtr & controller,
+      const std::string & controller_name)
+  {
+    if (controller->is_chainable())
+    {
+      resource_manager_->make_controller_exported_state_interfaces_unavailable(controller_name);
+      resource_manager_->make_controller_reference_interfaces_unavailable(controller_name);
+    }
+  };
   // Make all chainable interfaces available before activating controllers
   for (const auto & controller_name : controllers_to_activate)
   {
@@ -2783,6 +2796,7 @@ void ControllerManager::activate_controllers(
     if (!assignment_successful)
     {
       is_successful = false;
+      make_exported_interfaces_unavailable(controller, controller_name);
       continue;
     }
 
@@ -2811,6 +2825,7 @@ void ControllerManager::activate_controllers(
     if (!assignment_successful)
     {
       is_successful = false;
+      make_exported_interfaces_unavailable(controller, controller_name);
       continue;
     }
     controller->assign_interfaces(std::move(command_loans), std::move(state_loans));
@@ -2850,12 +2865,7 @@ void ControllerManager::activate_controllers(
       is_successful = false;
       controller->release_interfaces();
       ros2_control::add_items(failed_controllers_command_interfaces, command_interface_names);
-      if (controller->is_chainable())
-      {
-        // make all the exported interfaces of the controller unavailable
-        resource_manager_->make_controller_exported_state_interfaces_unavailable(controller_name);
-        resource_manager_->make_controller_reference_interfaces_unavailable(controller_name);
-      }
+      make_exported_interfaces_unavailable(controller, controller_name);
       continue;
     }
 
@@ -2867,6 +2877,24 @@ void ControllerManager::activate_controllers(
       resource_manager_->make_controller_reference_interfaces_available(controller_name);
     }
   }
+  return is_successful;
+}
+
+void ControllerManager::activate_controllers(
+  const std::vector<ControllerSpec> & rt_controller_list,
+  const std::vector<std::string> & controllers_to_activate, int strictness)
+{
+  activate_controllers(rt_controller_list, controllers_to_activate, strictness, {});
+}
+
+void ControllerManager::activate_controllers(
+  const std::vector<ControllerSpec> & rt_controller_list,
+  const std::vector<std::string> & controllers_to_activate, int strictness,
+  const std::vector<std::string> & restarted_controllers)
+{
+  std::vector<std::string> failed_controllers_command_interfaces;
+  const bool is_successful = try_activate_controllers(
+    rt_controller_list, controllers_to_activate, failed_controllers_command_interfaces);
   if (
     !is_successful && strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT)
   {
@@ -2874,25 +2902,27 @@ void ControllerManager::activate_controllers(
       get_logger(),
       "At least one controller failed to be activated. Releasing all interfaces and stopping all "
       "activated controllers because the switch strictness is set to STRICT.");
-    // Controllers that are also in the deactivate request were active before this switch and are
-    // restarted in it (e.g. to change their chained mode). If they came back up, they keep their
-    // hardware interfaces and are activated again after the rollback. A restarted controller that
-    // failed itself is not retried. Reference interfaces of the controllers in this switch are not
-    // hardware interfaces and are unavailable once they are deactivated.
+    const auto find_controller = [&rt_controller_list](const std::string & controller_name)
+    {
+      return std::find_if(
+        rt_controller_list.begin(), rt_controller_list.end(),
+        std::bind(controller_name_compare, std::placeholders::_1, controller_name));
+    };
+    // Restarted controllers that came back up are activated again after the rollback, a restarted
+    // controller that failed itself is not retried. Reference interfaces of the controllers in this
+    // activation are not hardware interfaces and are unavailable once they are deactivated.
     std::vector<std::string> controllers_to_restore;
     std::vector<std::string> restored_command_interfaces;
     std::vector<std::string> reference_interfaces;
     for (const auto & controller_name : controllers_to_activate)
     {
-      auto found_it = std::find_if(
-        rt_controller_list.begin(), rt_controller_list.end(),
-        std::bind(controller_name_compare, std::placeholders::_1, controller_name));
+      auto found_it = find_controller(controller_name);
       if (found_it == rt_controller_list.end())
       {
         continue;
       }
       if (
-        ros2_control::has_item(switch_params_.deactivate_request, controller_name) &&
+        ros2_control::has_item(restarted_controllers, controller_name) &&
         is_controller_active(*found_it->c))
       {
         controllers_to_restore.push_back(controller_name);
@@ -2907,19 +2937,113 @@ void ControllerManager::activate_controllers(
           resource_manager_->get_controller_reference_interface_names(controller_name));
       }
     }
+
+    // deactivate all controllers that were activated in this switch
+    deactivate_controllers(rt_controller_list, controllers_to_activate);
+
+    // deactivate_controllers turned off the chained mode of the restored chainable controllers.
+    // A restored controller goes back to chained mode if a controller that stays active or another
+    // restored controller uses one of its reference interfaces.
+    const auto is_reference_used = [this](const std::string & controller_name)
+    {
+      const auto reference_names =
+        resource_manager_->get_controller_reference_interface_names(controller_name);
+      return std::any_of(
+        reference_names.begin(), reference_names.end(), [this](const std::string & reference)
+        { return resource_manager_->command_interface_is_claimed(reference); });
+    };
+    for (const auto & controller_name : controllers_to_restore)
+    {
+      RCLCPP_WARN(
+        get_logger(), "Restoring controller '%s' that was active before the switch.",
+        controller_name.c_str());
+      auto found_it = find_controller(controller_name);
+      if (!found_it->c->is_chainable())
+      {
+        continue;
+      }
+      const auto reference_names =
+        resource_manager_->get_controller_reference_interface_names(controller_name);
+      const bool is_chained =
+        is_reference_used(controller_name) ||
+        std::any_of(
+          reference_names.begin(), reference_names.end(), [&](const std::string & reference)
+          { return ros2_control::has_item(restored_command_interfaces, reference); });
+      if (is_chained && !found_it->c->set_chained_mode(true))
+      {
+        RCLCPP_ERROR(
+          get_logger(), "Controller '%s' refused to turn chained mode back on after the rollback.",
+          controller_name.c_str());
+      }
+    }
+    std::vector<std::string> failed_restore_command_interfaces;
+    if (
+      !controllers_to_restore.empty() &&
+      !try_activate_controllers(
+        rt_controller_list, controllers_to_restore, failed_restore_command_interfaces))
+    {
+      RCLCPP_ERROR(get_logger(), "Not all controllers active before the switch could be restored.");
+    }
+    // The chained mode was set from the restores that were planned. A restored controller whose
+    // chained mode does not match the restore outcome, or that uses a reference interface of a
+    // controller that did not come back, would run with the wrong command source, so it is
+    // deactivated. Deactivating it can make another one inconsistent, so check until none is.
+    bool deactivated_inconsistent = true;
+    while (deactivated_inconsistent)
+    {
+      deactivated_inconsistent = false;
+      for (const auto & controller_name : controllers_to_restore)
+      {
+        auto found_it = find_controller(controller_name);
+        if (!is_controller_active(*found_it->c))
+        {
+          continue;
+        }
+        const auto command_interfaces =
+          get_command_interfaces_names(found_it->c, resource_manager_);
+        const bool is_consistent =
+          (!found_it->c->is_chainable() ||
+           found_it->c->is_in_chained_mode() == is_reference_used(controller_name)) &&
+          std::all_of(
+            command_interfaces.begin(), command_interfaces.end(),
+            [this](const std::string & interface)
+            { return resource_manager_->command_interface_is_available(interface); });
+        if (!is_consistent)
+        {
+          RCLCPP_ERROR(
+            get_logger(),
+            "Deactivating restored controller '%s' as its chain did not come back as before the "
+            "switch.",
+            controller_name.c_str());
+          deactivate_controllers(rt_controller_list, {controller_name});
+          deactivated_inconsistent = true;
+        }
+      }
+    }
+
+    // stop the hardware interfaces of this switch, except those of the restored controllers that
+    // are active again
+    std::vector<std::string> active_restored_command_interfaces;
+    for (const auto & controller_name : controllers_to_restore)
+    {
+      auto found_it = find_controller(controller_name);
+      if (is_controller_active(*found_it->c))
+      {
+        ros2_control::add_items(
+          active_restored_command_interfaces,
+          get_command_interfaces_names(found_it->c, resource_manager_));
+      }
+    }
     std::vector<std::string> interfaces_to_switch_back;
     for (const auto & interface : switch_params_.activate_command_interface_request)
     {
       if (
-        !ros2_control::has_item(restored_command_interfaces, interface) &&
+        !ros2_control::has_item(active_restored_command_interfaces, interface) &&
         !ros2_control::has_item(reference_interfaces, interface))
       {
         interfaces_to_switch_back.push_back(interface);
       }
     }
-
-    // deactivate all controllers that were activated in this switch
-    deactivate_controllers(rt_controller_list, controllers_to_activate);
     if (
       !resource_manager_->prepare_command_mode_switch({}, interfaces_to_switch_back) ||
       !resource_manager_->perform_command_mode_switch({}, interfaces_to_switch_back))
@@ -2928,39 +3052,6 @@ void ControllerManager::activate_controllers(
         get_logger(),
         "Error switching back the interfaces in the hardware when the controller activation "
         "failed.");
-    }
-    // deactivate_controllers turned off the chained mode of the restored chainable controllers.
-    // A restored controller goes back to chained mode if another restored controller claims one of
-    // its reference interfaces, so a restarted chain comes back as it was before the switch.
-    for (const auto & controller_name : controllers_to_restore)
-    {
-      RCLCPP_WARN(
-        get_logger(), "Restoring controller '%s' that was active before the switch.",
-        controller_name.c_str());
-      auto found_it = std::find_if(
-        rt_controller_list.begin(), rt_controller_list.end(),
-        std::bind(controller_name_compare, std::placeholders::_1, controller_name));
-      if (!found_it->c->is_chainable())
-      {
-        continue;
-      }
-      const auto reference_names =
-        resource_manager_->get_controller_reference_interface_names(controller_name);
-      const bool is_chained = std::any_of(
-        reference_names.begin(), reference_names.end(), [&](const std::string & reference)
-        { return ros2_control::has_item(restored_command_interfaces, reference); });
-      if (is_chained && !found_it->c->set_chained_mode(true))
-      {
-        RCLCPP_ERROR(
-          get_logger(), "Controller '%s' refused to turn chained mode back on after the rollback.",
-          controller_name.c_str());
-      }
-    }
-    if (!controllers_to_restore.empty())
-    {
-      activate_controllers(
-        rt_controller_list, controllers_to_restore,
-        controller_manager_msgs::srv::SwitchController::Request::BEST_EFFORT);
     }
   }
   // Stop interface switching, needed for exclusive interfaces
@@ -3501,7 +3592,8 @@ void ControllerManager::manage_switch()
   // activate controllers once the switch is fully complete
   const auto act_start_time = std::chrono::steady_clock::now();
   activate_controllers(
-    rt_controller_list, switch_params_.activate_request, switch_params_.strictness);
+    rt_controller_list, switch_params_.activate_request, switch_params_.strictness,
+    switch_params_.deactivate_request);
   execution_time_.activation_time =
     std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - act_start_time)
       .count();
