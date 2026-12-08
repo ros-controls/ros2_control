@@ -21,7 +21,8 @@
   <depend>diagnostic_msgs</depend>
   <depend>diagnostic_updater</depend>
   <depend>fmt</depend>
-  <depend>generate_parameter_library</depend>
+  <build_depend>generate_parameter_library</build_depend>
+  <depend condition="$ROS_DISTRO != humble and $ROS_DISTRO != jazzy">generate_parameter_library_runtime_cpp</depend>
   <depend>hardware_interface</depend>
   <depend>lifecycle_msgs</depend>
   <depend>pluginlib</depend>
