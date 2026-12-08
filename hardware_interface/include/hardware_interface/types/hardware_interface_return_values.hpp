@@ -23,6 +23,7 @@ enum class return_type : std::uint8_t
 {
   OK = 0,
   ERROR = 1,
+  DEACTIVATE = 2,  // Request a transition to INACTIVE from write().
 };
 
 }  // namespace hardware_interface

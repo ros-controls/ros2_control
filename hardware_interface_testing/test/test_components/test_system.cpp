@@ -106,6 +106,11 @@ class TestSystem : public SystemInterface
 
   return_type write(const rclcpp::Time & /*time*/, const rclcpp::Duration & /*period*/) override
   {
+    if (velocity_command_[0] == 24242424)
+    {
+      velocity_command_[0] = 0.0;
+      return return_type::DEACTIVATE;
+    }
     // simulate error on write
     if (velocity_command_[0] == 23232323)
     {

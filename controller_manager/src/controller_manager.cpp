@@ -14,6 +14,7 @@
 
 #include "controller_manager/controller_manager.hpp"
 
+#include <algorithm>
 #include <list>
 #include <memory>
 #include <string>
@@ -2234,7 +2235,44 @@ controller_interface::return_type ControllerManager::update(
 
 void ControllerManager::write(const rclcpp::Time & time, const rclcpp::Duration & period)
 {
-  resource_manager_->write(time, period);
+  std::vector<std::string> deactivated_command_interfaces;
+  resource_manager_->write_with_deactivation(time, period, deactivated_command_interfaces);
+  if (deactivated_command_interfaces.empty())
+  {
+    return;
+  }
+
+  for (const auto & spec : rt_controllers_wrapper_.update_and_get_used_by_rt_list())
+  {
+    auto & controller = *spec.c;
+    if (!is_controller_active(controller))
+    {
+      continue;
+    }
+
+    const auto config = controller.command_interface_configuration();
+    const bool claims_deactivated_interface =
+      config.type == controller_interface::interface_configuration_type::ALL ||
+      std::any_of(
+        config.names.begin(), config.names.end(),
+        [&](const std::string & name)
+        {
+          return std::find(
+                   deactivated_command_interfaces.begin(), deactivated_command_interfaces.end(),
+                   name) != deactivated_command_interfaces.end();
+        });
+    if (claims_deactivated_interface)
+    {
+      const auto state = controller.get_node()->deactivate();
+      controller.release_interfaces();
+      if (state.id() != lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE)
+      {
+        RCLCPP_ERROR(
+          get_logger(), "Controller '%s' failed to deactivate after hardware self-deactivation",
+          spec.info.name.c_str());
+      }
+    }
+  }
 }
 
 std::vector<ControllerSpec> &

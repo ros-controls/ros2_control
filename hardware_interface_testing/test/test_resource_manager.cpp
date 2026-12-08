@@ -1524,6 +1524,45 @@ TEST_F(ResourceManagerTestReadWriteError, handle_error_on_hardware_write)
     std::bind(&TestableResourceManager::read, rm, _1, _2), WRITE_FAIL_VALUE);
 }
 
+TEST_F(ResourceManagerTestReadWriteError, self_deactivation_keeps_state_interfaces_available)
+{
+  setup_resource_manager_and_do_initial_checks();
+  using State = lifecycle_msgs::msg::State;
+  using hardware_interface::return_type;
+  const auto & commands = TEST_SYSTEM_HARDWARE_COMMAND_INTERFACES;
+  const auto & states = TEST_SYSTEM_HARDWARE_STATE_INTERFACES;
+  auto trigger = std::find_if(
+    claimed_itfs.begin(), claimed_itfs.end(),
+    [&](const auto & interface) { return interface.get_name() == commands.front(); });
+  ASSERT_NE(trigger, claimed_itfs.end());
+  trigger->set_value(24242424.0);
+
+  std::vector<std::string> deactivated;
+  EXPECT_TRUE(rm->write_with_deactivation(time, duration, deactivated).ok);
+  EXPECT_THAT(deactivated, testing::UnorderedElementsAreArray(commands));
+  EXPECT_EQ(
+    rm->get_components_status().at(TEST_SYSTEM_HARDWARE_NAME).state.id(),
+    State::PRIMARY_STATE_INACTIVE);
+  for (const auto & name : commands)
+  {
+    EXPECT_FALSE(rm->command_interface_is_available(name));
+  }
+  for (const auto & name : states)
+  {
+    EXPECT_TRUE(rm->state_interface_is_available(name));
+  }
+  EXPECT_TRUE(rm->read(time, duration).ok);
+  EXPECT_TRUE(rm->write_with_deactivation(time, duration, deactivated).ok);
+  EXPECT_TRUE(deactivated.empty());
+
+  auto active = rclcpp_lifecycle::State(State::PRIMARY_STATE_ACTIVE, "active");
+  EXPECT_EQ(rm->set_component_state(TEST_SYSTEM_HARDWARE_NAME, active), return_type::OK);
+  for (const auto & name : commands)
+  {
+    EXPECT_TRUE(rm->command_interface_is_available(name));
+  }
+}
+
 TEST_F(ResourceManagerTest, test_caching_of_controllers_to_hardware)
 {
   TestableResourceManager rm(ros2_control_test_assets::minimal_robot_urdf, false);
