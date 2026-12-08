@@ -123,6 +123,13 @@ public:
 
   std::vector<ControllerSpec> get_loaded_controllers() const;
 
+  /// add_controller adds an already created controller to the controller manager.
+  /**
+   * On success, the controller's execution time and periodicity statistics are registered as
+   * "<controller_name>.stats/execution_time" and "<controller_name>.stats/periodicity" in the
+   * controller manager statistics; unload_controller unregisters them.
+   * \return the added controller, or nullptr if it couldn't be added.
+   */
   template <
     typename T, typename std::enable_if<
                   std::is_convertible<T *, controller_interface::ControllerInterfaceBase *>::value,
@@ -139,6 +146,7 @@ public:
     return add_controller_impl(controller_spec);
   }
 
+  /// Same as the add_controller overload above, but takes a prepared ControllerSpec.
   controller_interface::ControllerInterfaceBaseSharedPtr add_controller(
     const ControllerSpec & controller_spec)
   {
