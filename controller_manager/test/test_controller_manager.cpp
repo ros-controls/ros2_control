@@ -13,8 +13,10 @@
 // limitations under the License.
 
 #include <gmock/gmock.h>
+#include <atomic>
 #include <memory>
 #include <string>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -459,3 +461,49 @@ TEST_P(TestControllerUpdateRates, check_the_controller_update_rate)
 INSTANTIATE_TEST_SUITE_P(
   per_controller_update_rate_check, TestControllerUpdateRates,
   testing::Values(10, 12, 16, 23, 37, 40, 50, 63, 71, 85, 98));
+
+class TestControllerManagerConcurrentStateAccess
+: public ControllerManagerFixture<controller_manager::ControllerManager>
+{
+};
+
+// Regression test for https://github.com/ros-controls/ros2_control/issues/1917:
+// rclcpp_lifecycle on humble rewrites the node's current state object on every
+// get_current_state() call, without locking the state machine, and copying a State does not lock
+// the source. While the update loop queries the state (is_controller_active), a lifecycle
+// transition could therefore see a NULL state handle or a stale intermediate state.
+TEST_F(TestControllerManagerConcurrentStateAccess, configure_controller_while_state_is_queried)
+{
+  auto test_controller = std::make_shared<test_controller::TestController>();
+  cm_->add_controller(
+    test_controller, test_controller::TEST_CONTROLLER_NAME,
+    test_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  std::atomic_bool stop{false};
+  // the real-time loop, running without sleep to maximize the overlap with the transitions
+  std::thread state_reader(
+    [&]()
+    {
+      while (!stop)
+      {
+        cm_->update(time_, rclcpp::Duration::from_seconds(0.01));
+      }
+    });
+
+  for (int i = 0; i < 2000 && !HasFailure(); ++i)
+  {
+    try
+    {
+      EXPECT_EQ(
+        controller_interface::return_type::OK,
+        cm_->configure_controller(test_controller::TEST_CONTROLLER_NAME))
+        << "iteration " << i;
+    }
+    catch (const std::exception & e)
+    {
+      ADD_FAILURE() << "iteration " << i << ": " << e.what();
+    }
+  }
+  stop = true;
+  state_reader.join();
+}

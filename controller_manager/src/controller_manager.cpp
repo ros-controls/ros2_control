@@ -51,12 +51,12 @@ static const rmw_qos_profile_t rmw_qos_profile_services_hist_keep_all = {
 inline bool is_controller_unconfigured(
   const controller_interface::ControllerInterfaceBase & controller)
 {
-  return controller.get_state().id() == lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED;
+  return controller.get_lifecycle_id() == lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED;
 }
 
 inline bool is_controller_inactive(const controller_interface::ControllerInterfaceBase & controller)
 {
-  return controller.get_state().id() == lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE;
+  return controller.get_lifecycle_id() == lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE;
 }
 
 inline bool is_controller_inactive(
@@ -67,7 +67,7 @@ inline bool is_controller_inactive(
 
 inline bool is_controller_active(const controller_interface::ControllerInterfaceBase & controller)
 {
-  return controller.get_state().id() == lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE;
+  return controller.get_lifecycle_id() == lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE;
 }
 
 inline bool is_controller_active(
@@ -762,8 +762,8 @@ controller_interface::return_type ControllerManager::unload_controller(
       get_logger(), "Controller '%s' is cleaned-up before unloading!", controller_name.c_str());
     // TODO(destogl): remove reference interface if chainable; i.e., add a separate method for
     // cleaning-up controllers?
-    const auto new_state = controller.c->get_node()->cleanup();
-    if (new_state.id() != lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED)
+    controller.c->get_node()->cleanup();
+    if (controller.c->get_lifecycle_id() != lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED)
     {
       RCLCPP_WARN(
         get_logger(), "Failed to clean-up the controller '%s' before unloading!",
@@ -812,26 +812,27 @@ controller_interface::return_type ControllerManager::configure_controller(
   }
   auto controller = found_it->c;
 
-  auto state = controller->get_state();
+  // Don't copy rclcpp_lifecycle::State objects here: on humble, a copy taken while another thread
+  // queries the lifecycle state can end up with a NULL state handle, see #1917.
+  const auto state_id = controller->get_lifecycle_id();
   if (
-    state.id() == lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE ||
-    state.id() == lifecycle_msgs::msg::State::PRIMARY_STATE_FINALIZED)
+    state_id == lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE ||
+    state_id == lifecycle_msgs::msg::State::PRIMARY_STATE_FINALIZED)
   {
     RCLCPP_ERROR(
       get_logger(), "Controller '%s' can not be configured from '%s' state.",
-      controller_name.c_str(), state.label().c_str());
+      controller_name.c_str(), controller->get_state().label().c_str());
     return controller_interface::return_type::ERROR;
   }
 
-  auto new_state = controller->get_state();
-  if (state.id() == lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE)
+  if (state_id == lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE)
   {
     RCLCPP_DEBUG(
       get_logger(), "Controller '%s' is cleaned-up before configuring", controller_name.c_str());
     // TODO(destogl): remove reference interface if chainable; i.e., add a separate method for
     // cleaning-up controllers?
-    new_state = controller->get_node()->cleanup();
-    if (new_state.id() != lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED)
+    controller->get_node()->cleanup();
+    if (controller->get_lifecycle_id() != lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED)
     {
       RCLCPP_ERROR(
         get_logger(), "Controller '%s' can not be cleaned-up before configuring",
@@ -840,12 +841,12 @@ controller_interface::return_type ControllerManager::configure_controller(
     }
   }
 
-  new_state = controller->configure();
-  if (new_state.id() != lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE)
+  controller->configure();
+  if (controller->get_lifecycle_id() != lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE)
   {
     RCLCPP_ERROR(
       get_logger(), "After configuring, controller '%s' is in state '%s' , expected inactive.",
-      controller_name.c_str(), new_state.label().c_str());
+      controller_name.c_str(), controller->get_state().label().c_str());
     return controller_interface::return_type::ERROR;
   }
 
@@ -1505,13 +1506,13 @@ void ControllerManager::deactivate_controllers()
     auto controller = found_it->c;
     if (is_controller_active(*controller))
     {
-      const auto new_state = controller->get_node()->deactivate();
+      controller->get_node()->deactivate();
       controller->release_interfaces();
-      if (new_state.id() != lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE)
+      if (controller->get_lifecycle_id() != lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE)
       {
         RCLCPP_ERROR(
           get_logger(), "After deactivating, controller '%s' is in state '%s', expected Inactive",
-          controller_name.c_str(), new_state.label().c_str());
+          controller_name.c_str(), controller->get_state().label().c_str());
       }
     }
   }
@@ -1678,14 +1679,15 @@ void ControllerManager::activate_controllers()
     }
     controller->assign_interfaces(std::move(command_loans), std::move(state_loans));
 
-    const auto new_state = controller->get_node()->activate();
-    if (new_state.id() != lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
+    controller->get_node()->activate();
+    const auto new_state_id = controller->get_lifecycle_id();
+    if (new_state_id != lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
     {
       RCLCPP_ERROR(
         get_logger(),
         "After activation, controller '%s' is in state '%s' (%d), expected '%s' (%d). Releasing "
         "interfaces!",
-        controller->get_node()->get_name(), new_state.label().c_str(), new_state.id(),
+        controller->get_node()->get_name(), controller->get_state().label().c_str(), new_state_id,
         hardware_interface::lifecycle_state_names::ACTIVE,
         lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
       controller->release_interfaces();

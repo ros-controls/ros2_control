@@ -152,6 +152,18 @@ public:
   CONTROLLER_INTERFACE_PUBLIC
   const rclcpp_lifecycle::State & get_state() const;
 
+  /// Get the id of the current lifecycle state of the controller.
+  /**
+   * Unlike get_state(), this does not access the lifecycle node, so it is safe to call from the
+   * real-time loop while another thread triggers a lifecycle transition of the controller.
+   * The id is cached by the lifecycle transition callbacks registered in init().
+   *
+   * \returns lifecycle_msgs::msg::State id of the current state, e.g., PRIMARY_STATE_ACTIVE.
+   * \throws std::runtime_error if the controller was not initialized yet.
+   */
+  CONTROLLER_INTERFACE_PUBLIC
+  uint8_t get_lifecycle_id() const;
+
   CONTROLLER_INTERFACE_PUBLIC
   unsigned int get_update_rate() const;
 
