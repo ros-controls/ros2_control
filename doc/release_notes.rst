@@ -35,6 +35,7 @@ controller_manager
 * The real-time fallback path no longer re-queries every controller's command interface configuration once per fallback interface when a controller fails. (`#3756 <https://github.com/ros-controls/ros2_control/pull/3756>`__)
 * Controllers without chain relationships are now updated in the order they were loaded, instead of an unspecified order. (`#3781 <https://github.com/ros-controls/ros2_control/pull/3781>`__)
 * With ``hardware_synchronization.expect_blocking_read_write``, the control loop now sleeps periodically at ``update_rate`` without warning when a cycle didn't block while no hardware component is ``active``, instead of spinning at ``minimum_cycle_time``. (`#3825 <https://github.com/ros-controls/ros2_control/pull/3825>`__)
+* The ``~/activity`` topic is now also published when controllers or hardware components are deactivated due to a hardware ``read()`` or ``write()`` failure. Publishing from the real-time loop no longer waits for the controllers lock, which could deadlock with a concurrent controller load, unload or configure. (`#3804 <https://github.com/ros-controls/ros2_control/pull/3804>`__)
 
 hardware_interface
 ******************
