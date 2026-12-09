@@ -3052,10 +3052,8 @@ void ControllerManager::activate_controllers(
             controller_name.c_str());
           controllers_failed_to_stop.push_back(controller_name);
         }
-        else
-        {
-          deactivated_inconsistent = true;
-        }
+        // a refused stop still withdrew the exported interfaces, so check the others again
+        deactivated_inconsistent = true;
       }
     }
 

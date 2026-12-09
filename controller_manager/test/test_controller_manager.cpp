@@ -3666,6 +3666,54 @@ TEST_F(
   }
 }
 
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_activation_rechecks_reader_after_provider_refuses_to_stop)
+{
+  const std::string provider_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string writer_name = "writer_controller";
+  const std::string reader_name = "reader_controller";
+  const std::string failing_name = "failing_controller";
+  const std::string exported_state = provider_name + "/modified_joint2/velocity";
+  auto provider = add_chainable_controller(provider_name, "joint1/position", "1");
+  provider->set_exported_state_interface_names({"modified_joint2/velocity"});
+  auto writer =
+    add_chainable_controller(writer_name, provider_name + "/modified_joint1/position", "3");
+  auto reader = add_chainable_controller(reader_name, "joint3/velocity", "5");
+  reader->set_state_interface_configuration(individual({exported_state}));
+  auto failing = add_chainable_controller(failing_name, "joint2/velocity", "4");
+  failing->fail_on_activate = true;
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({provider_name, writer_name, reader_name, failing_name});
+    EXPECT_EQ(
+      controller_interface::return_type::OK,
+      switch_strict({provider_name, writer_name, reader_name}));
+    EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, reader->get_lifecycle_state().id());
+
+    // the writer fails its restore, so the provider is left in chained mode without a writer and
+    // refuses the stop of the consistency check, which still withdraws its exported state. The
+    // reader can be checked before the provider, it has to be checked again after that stop.
+    writer->fail_on_activate_call = writer->activate_calls + 2;
+    const size_t provider_deactivate_calls = provider->deactivate_calls;
+    provider->fail_on_deactivate_call = provider_deactivate_calls + 3;
+    EXPECT_EQ(
+      controller_interface::return_type::ERROR,
+      switch_strict(
+        {provider_name, writer_name, reader_name, failing_name},
+        {provider_name, writer_name, reader_name}));
+    EXPECT_EQ(provider_deactivate_calls + 3, provider->deactivate_calls);
+    EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, writer->get_lifecycle_state().id());
+    EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, reader->get_lifecycle_state().id());
+    EXPECT_TRUE(claimed_interfaces(reader_name).empty());
+  }
+}
+
 class TestControllerManagerWithHandlingExceptions
 : public ControllerManagerFixture<controller_manager::ControllerManager>
 {
