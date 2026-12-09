@@ -232,10 +232,8 @@ CallbackReturn TestChainableController::on_activate(
 CallbackReturn TestChainableController::on_deactivate(
   const rclcpp_lifecycle::State & /*previous_state*/)
 {
-  ++deactivate_calls;
-  return fail_on_deactivate_from_call != 0 && deactivate_calls >= fail_on_deactivate_from_call
-           ? CallbackReturn::FAILURE
-           : CallbackReturn::SUCCESS;
+  return ++deactivate_calls == fail_on_deactivate_call ? CallbackReturn::FAILURE
+                                                       : CallbackReturn::SUCCESS;
 }
 
 CallbackReturn TestChainableController::on_cleanup(

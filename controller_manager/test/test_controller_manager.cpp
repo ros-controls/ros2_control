@@ -3651,16 +3651,19 @@ TEST_F(
     // the preceding controller fails its restore and the chainable controller, left in chained
     // mode without a writer, refuses to be stopped: the rollback has to finish anyway
     // it is deactivated by the switch, by the rollback, and then by the consistency check
+    // only the third stop is refused, so a retry of the refused stop shows up in the call count
+    // instead of blocking the switch
     preceding->fail_on_activate_call = preceding->activate_calls + 2;
-    chainable->fail_on_deactivate_from_call = chainable->deactivate_calls + 3;
+    const size_t chainable_deactivate_calls = chainable->deactivate_calls;
+    chainable->fail_on_deactivate_call = chainable_deactivate_calls + 3;
     EXPECT_EQ(
       controller_interface::return_type::ERROR,
       switch_strict(
         {chainable_name, preceding_name, failing_name}, {chainable_name, preceding_name}));
+    EXPECT_EQ(chainable_deactivate_calls + 3, chainable->deactivate_calls);
     EXPECT_NE(
       lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, preceding->get_lifecycle_state().id());
   }
-  chainable->fail_on_deactivate_from_call = 0;
 }
 
 class TestControllerManagerWithHandlingExceptions

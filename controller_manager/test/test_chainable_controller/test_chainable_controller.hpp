@@ -89,8 +89,8 @@ public:
   // on_activate returns FAILURE (controller stays inactive) on this call number, 0 for never
   size_t fail_on_activate_call = 0;
   size_t deactivate_calls = 0;
-  // on_deactivate returns FAILURE (controller stays active) from this call number on, 0 for never
-  size_t fail_on_deactivate_from_call = 0;
+  // on_deactivate returns FAILURE (controller stays active) on this call number, 0 for never
+  size_t fail_on_deactivate_call = 0;
   controller_interface::return_type update_return_value = controller_interface::return_type::OK;
   controller_interface::InterfaceConfiguration cmd_iface_cfg_;
   controller_interface::InterfaceConfiguration state_iface_cfg_;
