@@ -2890,13 +2890,13 @@ void ControllerManager::activate_controllers(
   const std::vector<ControllerSpec> & rt_controller_list,
   const std::vector<std::string> & controllers_to_activate, int strictness)
 {
-  activate_controllers(rt_controller_list, controllers_to_activate, strictness, {});
+  activate_controllers(rt_controller_list, controllers_to_activate, strictness, {}, true);
 }
 
 void ControllerManager::activate_controllers(
   const std::vector<ControllerSpec> & rt_controller_list,
   const std::vector<std::string> & controllers_to_activate, int strictness,
-  const std::vector<std::string> & restarted_controllers)
+  const std::vector<std::string> & restarted_controllers, bool hardware_switch_performed)
 {
   std::vector<std::string> failed_controllers_command_interfaces;
   const bool is_successful = try_activate_controllers(
@@ -3084,9 +3084,11 @@ void ControllerManager::activate_controllers(
         interfaces_to_switch_back.push_back(interface);
       }
     }
+    // nothing was started when the hardware rejected the switch of this activation
     if (
-      !resource_manager_->prepare_command_mode_switch({}, interfaces_to_switch_back) ||
-      !resource_manager_->perform_command_mode_switch({}, interfaces_to_switch_back))
+      hardware_switch_performed &&
+      (!resource_manager_->prepare_command_mode_switch({}, interfaces_to_switch_back) ||
+       !resource_manager_->perform_command_mode_switch({}, interfaces_to_switch_back)))
     {
       RCLCPP_ERROR(
         get_logger(),
@@ -3633,7 +3635,7 @@ void ControllerManager::manage_switch()
   const auto act_start_time = std::chrono::steady_clock::now();
   activate_controllers(
     rt_controller_list, switch_params_.activate_request, switch_params_.strictness,
-    switch_params_.deactivate_request);
+    switch_params_.deactivate_request, true);
   execution_time_.activation_time =
     std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - act_start_time)
       .count();
@@ -3847,7 +3849,7 @@ controller_interface::return_type ControllerManager::update(
     };
 
     // Retrieve the interfaces to start and stop from the hardware end
-    perform_hardware_command_mode_change(
+    const bool hardware_switch_performed = perform_hardware_command_mode_change(
       rt_controller_list, rt_buffer_.fallback_controllers_list,
       rt_buffer_.deactivate_controllers_list, "update");
     deactivate_controllers(rt_controller_list, rt_buffer_.deactivate_controllers_list);
@@ -3855,7 +3857,8 @@ controller_interface::return_type ControllerManager::update(
     {
       activate_controllers(
         rt_controller_list, rt_buffer_.fallback_controllers_list,
-        controller_manager_msgs::srv::SwitchController::Request::STRICT);
+        controller_manager_msgs::srv::SwitchController::Request::STRICT, {},
+        hardware_switch_performed);
     }
     // To publish the activity of the failing controllers and the fallback controllers
     publish_activity();
@@ -4086,7 +4089,7 @@ unsigned int ControllerManager::get_update_rate() const { return update_rate_; }
 
 rclcpp::Clock::SharedPtr ControllerManager::get_trigger_clock() const { return trigger_clock_; }
 
-void ControllerManager::perform_hardware_command_mode_change(
+bool ControllerManager::perform_hardware_command_mode_change(
   const std::vector<ControllerSpec> & rt_controller_list,
   const std::vector<std::string> & activate_controllers_list,
   const std::vector<std::string> & deactivate_controllers_list, const std::string & rt_cycle_name)
@@ -4099,19 +4102,20 @@ void ControllerManager::perform_hardware_command_mode_change(
   get_controller_list_command_interfaces(
     activate_controllers_list, rt_controller_list, resource_manager_,
     rt_buffer_.interfaces_to_start);
-  if (!rt_buffer_.interfaces_to_stop.empty() || !rt_buffer_.interfaces_to_start.empty())
+  if (rt_buffer_.interfaces_to_stop.empty() && rt_buffer_.interfaces_to_start.empty())
   {
-    if (!(resource_manager_->prepare_command_mode_switch(
-            rt_buffer_.interfaces_to_start, rt_buffer_.interfaces_to_stop) &&
-          resource_manager_->perform_command_mode_switch(
-            rt_buffer_.interfaces_to_start, rt_buffer_.interfaces_to_stop)))
-    {
-      RCLCPP_ERROR(
-        get_logger(),
-        "Error while attempting mode switch when deactivating controllers in %s cycle!",
-        rt_cycle_name.c_str());
-    }
+    return true;
   }
+  const bool is_prepared = resource_manager_->prepare_command_mode_switch(
+    rt_buffer_.interfaces_to_start, rt_buffer_.interfaces_to_stop);
+  if (!(is_prepared && resource_manager_->perform_command_mode_switch(
+                         rt_buffer_.interfaces_to_start, rt_buffer_.interfaces_to_stop)))
+  {
+    RCLCPP_ERROR(
+      get_logger(), "Error while attempting mode switch when deactivating controllers in %s cycle!",
+      rt_cycle_name.c_str());
+  }
+  return is_prepared;
 }
 
 void ControllerManager::propagate_deactivation_of_chained_mode(

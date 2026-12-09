@@ -325,11 +325,13 @@ protected:
    * \param[in] strictness level of strictness for activation.
    * \param[in] restarted_controllers controllers that were active before this activation and were
    * deactivated by the same operation to be restarted.
+   * \param[in] hardware_switch_performed false if the hardware rejected the command mode switch of
+   * this activation before performing it, then a failed STRICT activation switches nothing back.
    */
   void activate_controllers(
     const std::vector<ControllerSpec> & rt_controller_list,
     const std::vector<std::string> & controllers_to_activate, int strictness,
-    const std::vector<std::string> & restarted_controllers);
+    const std::vector<std::string> & restarted_controllers, bool hardware_switch_performed);
 
   void list_controllers_srv_cb(
     const std::shared_ptr<controller_manager_msgs::srv::ListControllers::Request> request,
@@ -455,10 +457,11 @@ private:
    * \param[in] activate_controllers_list list of controllers to activate.
    * \param[in] deactivate_controllers_list list of controllers to deactivate.
    * \param[in] rt_cycle_name name of the real-time cycle.
+   * \returns false if the hardware rejected the mode switch before performing it.
    * \note This method is meant to be used only in the real-time control loops (`read`, `update` and
    * `write`).
    */
-  void perform_hardware_command_mode_change(
+  bool perform_hardware_command_mode_change(
     const std::vector<ControllerSpec> & rt_controller_list,
     const std::vector<std::string> & activate_controllers_list,
     const std::vector<std::string> & deactivate_controllers_list,

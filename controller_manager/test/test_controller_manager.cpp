@@ -3714,6 +3714,62 @@ TEST_F(
   }
 }
 
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_fallback_activation_does_not_switch_back_rejected_hardware_switch)
+{
+  const std::string failing_update_name = "failing_update_controller";
+  const std::string chainable_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string writer_name = "writer_controller";
+  const std::string observer_name = "observer_controller";
+  auto failing_update = std::make_shared<test_controller::TestController>();
+  failing_update->set_command_interface_configuration(individual({"joint1/position"}));
+  {
+    controller_manager::ControllerSpec controller_spec;
+    controller_spec.c = failing_update;
+    controller_spec.info.name = failing_update_name;
+    controller_spec.info.type = test_controller::TEST_CONTROLLER_CLASS_NAME;
+    controller_spec.info.fallback_controllers_names = {chainable_name, writer_name};
+    controller_spec.last_update_cycle_time = std::make_shared<rclcpp::Time>(0);
+    cm_->add_controller(controller_spec);
+  }
+  // fallback chain: the writer needs the reference of the chainable controller, which is not
+  // available when the hardware switch of the fallback is prepared, and fails its activation
+  auto chainable = add_chainable_controller(chainable_name, "joint1/position", "1");
+  auto writer =
+    add_chainable_controller(writer_name, chainable_name + "/modified_joint1/position", "3");
+  writer->fail_on_activate = true;
+  // reads joint1/position, which the test actuator changes on every prepare and perform call
+  auto observer = std::make_shared<test_controller::TestController>();
+  observer->set_state_interface_configuration(individual({"joint1/position"}));
+  cm_->add_controller(observer, observer_name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({failing_update_name, chainable_name, writer_name, observer_name});
+    EXPECT_EQ(
+      controller_interface::return_type::OK, switch_strict({failing_update_name, observer_name}));
+  }
+  ASSERT_EQ(1u, observer->get_state_interface_data().size());
+  const double joint1_position = observer->get_state_interface_data()[0];
+
+  failing_update->set_external_commands_for_testing({std::numeric_limits<double>::quiet_NaN()});
+  EXPECT_EQ(
+    controller_interface::return_type::ERROR,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+  EXPECT_NE(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, failing_update->get_lifecycle_state().id());
+  EXPECT_NE(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
+  EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, writer->get_lifecycle_state().id());
+  // the hardware rejected the switch to the fallback, so the rollback has nothing to switch back
+  EXPECT_DOUBLE_EQ(joint1_position, observer->get_state_interface_data()[0]);
+}
+
 class TestControllerManagerWithHandlingExceptions
 : public ControllerManagerFixture<controller_manager::ControllerManager>
 {
