@@ -365,7 +365,7 @@ cleanup_controller
 .. code-block:: console
 
     $ ros2 control cleanup_controller -h
-    usage: ros2 control cleanup_controller [-h] [--spin-time SPIN_TIME] [-s] [-c CONTROLLER_MANAGER] [--include-hidden-nodes] [--ros-args ...] controller_name
+    usage: ros2 control cleanup_controller [-h] [--spin-time SPIN_TIME] [-s] [--all-inactive] [-c CONTROLLER_MANAGER] [--include-hidden-nodes] [--ros-args ...] [controller_name]
 
     Cleanup a controller in a controller manager
 
@@ -377,11 +377,26 @@ cleanup_controller
       --spin-time SPIN_TIME
                             Spin time in seconds to wait for discovery (only applies when not using an already running daemon)
       -s, --use-sim-time    Enable ROS simulation time
+      --all-inactive        Cleanup all controllers currently in the 'inactive' state
       -c CONTROLLER_MANAGER, --controller-manager CONTROLLER_MANAGER
                             Name of the controller manager ROS node (default: controller_manager)
       --include-hidden-nodes
                             Consider hidden nodes as well
       --ros-args ...        Pass arbitrary arguments to the executable
+
+Either ``controller_name`` or ``--all-inactive`` must be given, but not both.
+
+Example cleaning up a single controller:
+
+.. code-block:: console
+
+    $ ros2 control cleanup_controller test_controller_name
+
+Example cleaning up every currently inactive controller:
+
+.. code-block:: console
+
+    $ ros2 control cleanup_controller --all-inactive
 
 view_controller_chains
 ----------------------
