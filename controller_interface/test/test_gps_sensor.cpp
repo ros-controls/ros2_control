@@ -16,6 +16,7 @@
 #include <array>
 #include <future>
 #include <iterator>
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <shared_mutex>
@@ -223,6 +224,39 @@ TEST_F(
   EXPECT_DOUBLE_EQ(48.2, message.latitude);
   EXPECT_DOUBLE_EQ(11.7, message.longitude);
   EXPECT_DOUBLE_EQ(232.0, message.altitude);
+}
+
+TEST_F(GPSSensorTest, status_and_service_that_do_not_fit_their_type_should_be_unknown)
+{
+  ASSERT_TRUE(sut.assign_loaned_state_interfaces(state_interface));
+
+  // a state interface holds NaN until the hardware writes it
+  for (const double value :
+       {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), 1000.0,
+        -1000.0})
+  {
+    std::ignore = gps_state->set_value(value);
+    EXPECT_EQ(decltype(sut)::STATUS_UNKNOWN, sut.get_status()) << "status " << value;
+  }
+  for (const double value :
+       {std::numeric_limits<double>::quiet_NaN(), std::numeric_limits<double>::infinity(), 1e6,
+        -1.0})
+  {
+    std::ignore = gps_service->set_value(value);
+    EXPECT_EQ(decltype(sut)::SERVICE_UNKNOWN, sut.get_service()) << "service " << value;
+  }
+
+  std::ignore = gps_state->set_value(-1.0);
+  std::ignore = gps_service->set_value(2.0);
+  EXPECT_EQ(sensor_msgs::msg::NavSatStatus::STATUS_NO_FIX, sut.get_status());
+  EXPECT_EQ(sensor_msgs::msg::NavSatStatus::SERVICE_GLONASS, sut.get_service());
+
+  std::ignore = gps_state->set_value(-128.0);
+  std::ignore = gps_service->set_value(65535.0);
+  EXPECT_EQ(-128, sut.get_status());
+  EXPECT_EQ(65535u, sut.get_service());
+  std::ignore = gps_state->set_value(127.0);
+  EXPECT_EQ(127, sut.get_status());
 }
 
 struct GPSSensorWithCovarianceTest : public testing::Test
