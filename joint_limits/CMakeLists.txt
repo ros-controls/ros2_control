@@ -103,20 +103,17 @@ if(BUILD_TESTING)
   target_link_libraries(test_joint_saturation_limiter
                         joint_limiter_interface
                         pluginlib::pluginlib
-                        rclcpp::rclcpp
                         ${trajectory_msgs_TARGETS})
 
   ament_add_gmock(test_joint_range_limiter test/test_joint_range_limiter.cpp)
   target_link_libraries(test_joint_range_limiter
                         joint_limiter_interface
-                        pluginlib::pluginlib
-                        rclcpp::rclcpp)
+                        pluginlib::pluginlib)
 
   ament_add_gmock(test_joint_soft_limiter test/test_joint_soft_limiter.cpp)
   target_link_libraries(test_joint_soft_limiter
                         joint_limiter_interface
-                        pluginlib::pluginlib
-                        rclcpp::rclcpp)
+                        pluginlib::pluginlib)
 
 endif()
 
@@ -136,6 +133,6 @@ install(TARGETS
 )
 
 ament_export_targets(export_joint_limits HAS_LIBRARY_TARGET)
-ament_export_dependencies(${THIS_PACKAGE_INCLUDE_DEPENDS})
+ament_export_dependencies(pluginlib)
 ament_package()
 ament_generate_version_header(${PROJECT_NAME})

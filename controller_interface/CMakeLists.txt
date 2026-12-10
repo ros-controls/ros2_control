@@ -70,54 +70,46 @@ if(BUILD_TESTING)
   ament_add_gmock(test_chainable_controller_interface test/test_chainable_controller_interface.cpp)
   target_link_libraries(test_chainable_controller_interface
     controller_interface
-    hardware_interface::hardware_interface
   )
 
   ament_add_gmock(test_semantic_component_interface test/test_semantic_component_interface.cpp)
   target_link_libraries(test_semantic_component_interface
     controller_interface
-    hardware_interface::hardware_interface
   )
 
   ament_add_gmock(test_force_torque_sensor test/test_force_torque_sensor.cpp)
   target_link_libraries(test_force_torque_sensor
     controller_interface
-    hardware_interface::hardware_interface
     ${geometry_msgs_TARGETS}
   )
 
   ament_add_gmock(test_imu_sensor test/test_imu_sensor.cpp)
   target_link_libraries(test_imu_sensor
     controller_interface
-    hardware_interface::hardware_interface
     ${sensor_msgs_TARGETS}
   )
 
   ament_add_gmock(test_magnetic_field_sensor test/test_magnetic_field_sensor.cpp)
   target_link_libraries(test_magnetic_field_sensor
     controller_interface
-    hardware_interface::hardware_interface
     ${sensor_msgs_TARGETS}
   )
 
   ament_add_gmock(test_pose_sensor test/test_pose_sensor.cpp)
   target_link_libraries(test_pose_sensor
     controller_interface
-    hardware_interface::hardware_interface
     ${geometry_msgs_TARGETS}
   )
 
   ament_add_gmock(test_gps_sensor test/test_gps_sensor.cpp)
   target_link_libraries(test_gps_sensor
     controller_interface
-    hardware_interface::hardware_interface
     ${sensor_msgs_TARGETS}
   )
 
   ament_add_gmock(test_range_sensor test/test_range_sensor.cpp)
   target_link_libraries(test_range_sensor
     controller_interface
-    hardware_interface::hardware_interface
     ${sensor_msgs_TARGETS}
   )
 
@@ -128,14 +120,12 @@ if(BUILD_TESTING)
   )
   target_link_libraries(test_semantic_component_command_interface
     controller_interface
-    hardware_interface::hardware_interface
     ${geometry_msgs_TARGETS}
   )
 
   ament_add_gmock(test_led_rgb_device test/test_led_rgb_device.cpp)
   target_link_libraries(test_led_rgb_device
     controller_interface
-    hardware_interface::hardware_interface
     ${std_msgs_TARGETS}
   )
 
@@ -162,7 +152,6 @@ install(TARGETS controller_interface controller_interface_parameters
 )
 
 ament_export_targets(export_controller_interface HAS_LIBRARY_TARGET)
-ament_export_dependencies(${THIS_PACKAGE_INCLUDE_DEPENDS})
 # message packages used only by the header-only semantic_components
 ament_export_dependencies(geometry_msgs sensor_msgs std_msgs)
 ament_package()
