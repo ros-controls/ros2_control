@@ -125,9 +125,11 @@ public:
 
   /// add_controller adds an already created controller to the controller manager.
   /**
-   * On success, the controller's execution time and periodicity statistics are registered as
-   * "<controller_name>.stats/execution_time" and "<controller_name>.stats/periodicity" in the
-   * controller manager statistics; unload_controller unregisters them.
+   * On success, the controller's execution time and periodicity statistics are registered under
+   * the prefixes "<controller_name>.stats/execution_time" and
+   * "<controller_name>.stats/periodicity" in the controller manager statistics. The fields
+   * registered under each prefix are "max", "min", "average", "standard_deviation",
+   * "sample_count", and "current_value"; unload_controller unregisters them.
    * \return the added controller, or nullptr if it couldn't be added.
    */
   template <
