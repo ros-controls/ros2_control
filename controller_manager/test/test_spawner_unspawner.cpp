@@ -1742,3 +1742,29 @@ TEST_F(TestLoadController, spawner_test_reconfigure_controller)
 
   cm_->unload_controller("ctrl_1");
 }
+
+TEST_F(TestLoadController, spawner_unload_on_configure_failure)
+{
+  const std::string test_file_path =
+    std::string(PARAMETERS_FILE_PATH) + std::string("test_controller_spawner_with_interfaces.yaml");
+
+  ControllerManagerRunner cm_runner(this);
+  // Without the flag, the controller stays loaded after a failed configure
+  EXPECT_NE(
+    call_spawner("ctrl_failing_configure -c test_controller_manager -p " + test_file_path), 0);
+  ASSERT_EQ(cm_->get_loaded_controllers().size(), 1ul);
+  EXPECT_EQ(cm_->get_loaded_controllers()[0].info.name, "ctrl_failing_configure");
+  ASSERT_EQ(
+    cm_->unload_controller("ctrl_failing_configure"), controller_interface::return_type::OK);
+  ASSERT_EQ(cm_->get_loaded_controllers().size(), 0ul);
+
+  // The controller spawned before the failing one is kept
+  EXPECT_NE(
+    call_spawner(
+      "ctrl_with_joint1_command_interface ctrl_failing_configure -c test_controller_manager "
+      "--unload-on-configure-failure -p " +
+      test_file_path),
+    0);
+  ASSERT_EQ(cm_->get_loaded_controllers().size(), 1ul);
+  EXPECT_EQ(cm_->get_loaded_controllers()[0].info.name, "ctrl_with_joint1_command_interface");
+}
