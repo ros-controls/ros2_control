@@ -204,6 +204,27 @@ controller_manager
         ],
     )
 
+* The ``spawner`` now unloads a controller that fails to configure. To keep the previous behavior, where the
+  controller stays loaded in the ``unconfigured`` state, pass ``--no-unload-on-configure-failure``:
+
+  .. code-block:: python
+
+    spawner_node = Node(
+        package="controller_manager",
+        executable="spawner",
+        arguments=["diffbot_base_controller"],
+    )
+
+  to
+
+  .. code-block:: python
+
+    spawner_node = Node(
+        package="controller_manager",
+        executable="spawner",
+        arguments=["diffbot_base_controller", "--no-unload-on-configure-failure"],
+    )
+
 hardware_interface
 ******************
 
