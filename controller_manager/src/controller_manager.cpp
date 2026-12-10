@@ -474,6 +474,28 @@ void get_controller_list_command_interfaces(
   }
 }
 
+/// Checks if a command interface is a reference interface exported by one of the controllers.
+/**
+ * A hardware interface can have the name of a controller as prefix, so the exported reference
+ * interfaces of the controller with that name are checked as well.
+ */
+bool is_controller_reference_interface(
+  const std::string & interface_name,
+  const std::vector<controller_manager::ControllerSpec> & controllers,
+  const std::unique_ptr<hardware_interface::ResourceManager> & resource_manager)
+{
+  controller_manager::ControllersListIterator following_ctrl_it;
+  if (
+    !is_interface_a_chained_interface(interface_name, controllers, following_ctrl_it) ||
+    !following_ctrl_it->c->is_chainable())
+  {
+    return false;
+  }
+  return ros2_control::has_item(
+    resource_manager->get_controller_reference_interface_names(following_ctrl_it->info.name),
+    interface_name);
+}
+
 void get_full_chain_spec(
   const std::string & controller_name,
   const std::unordered_map<std::string, controller_manager::ControllerChainSpec> & chain_spec,
@@ -2944,8 +2966,7 @@ void ControllerManager::activate_controllers(
     std::vector<std::string> hardware_command_interfaces;
     for (const auto & interface : command_interfaces_to_switch_back)
     {
-      ControllersListIterator following_ctrl_it;
-      if (!is_interface_a_chained_interface(interface, rt_controller_list, following_ctrl_it))
+      if (!is_controller_reference_interface(interface, rt_controller_list, resource_manager_))
       {
         ros2_control::add_item(hardware_command_interfaces, interface);
       }
