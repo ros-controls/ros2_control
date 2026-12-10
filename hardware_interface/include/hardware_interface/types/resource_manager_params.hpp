@@ -105,6 +105,12 @@ struct ResourceManagerParams
   bool handle_exceptions = true;
 
   /**
+   * @brief If true, async hardware components may use CPU cores that are not reserved for
+   * real-time work. See realtime_tools::check_realtime_cpu_affinity().
+   */
+  bool allow_non_realtime_cores = false;
+
+  /**
    * @brief Duration in seconds of the recent window over which the read/write periodicity and
    * execution time of the hardware components are additionally collected (see
    * HardwareComponentStatisticsData::recent_periodicity and
