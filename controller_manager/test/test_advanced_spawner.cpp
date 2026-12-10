@@ -997,9 +997,18 @@ TEST_F(TestLoadController, advanced_spawner_unload_on_configure_failure)
   ControllerManagerRunner cm_runner(this);
   EXPECT_NE(
     call_advanced_spawner(
-      "-c test_controller_manager --unload-on-configure-failure "
+      "-c test_controller_manager --no-unload-on-configure-failure "
       "--controller ctrl_failing_configure -p " +
       test_file_path),
+    0);
+  ASSERT_EQ(cm_->get_loaded_controllers().size(), 1ul);
+  ASSERT_EQ(
+    cm_->unload_controller("ctrl_failing_configure"), controller_interface::return_type::OK);
+
+  // Unloading is the default
+  EXPECT_NE(
+    call_advanced_spawner(
+      "-c test_controller_manager --controller ctrl_failing_configure -p " + test_file_path),
     0);
   EXPECT_EQ(cm_->get_loaded_controllers().size(), 0ul);
 }
