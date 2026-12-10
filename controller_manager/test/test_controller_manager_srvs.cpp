@@ -36,7 +36,9 @@
 #include "controller_manager_msgs/srv/unload_controller.hpp"
 #include "controller_manager_test_common.hpp"
 #include "gmock/gmock.h"
+#include "hardware_interface/introspection.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
+#include "pal_statistics/pal_statistics.hpp"
 #include "test_chainable_controller/test_chainable_controller.hpp"
 #include "test_controller/test_controller.hpp"
 
@@ -484,6 +486,50 @@ TEST_F(TestControllerManagerSrvs, load_controller_srv)
   EXPECT_EQ(
     lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED,
     cm_->get_loaded_controllers()[0].c->get_lifecycle_state().id());
+}
+
+namespace
+{
+/// Number of controller manager statistics entries whose name starts with \p prefix.
+size_t count_cm_statistics_with_prefix(const std::string & prefix)
+{
+  auto statistics_registry = pal_statistics::getRegistry(hardware_interface::CM_STATISTICS_KEY);
+  if (!statistics_registry)
+  {
+    ADD_FAILURE() << "No controller manager statistics registry";
+    return 0u;
+  }
+  const auto statistics_msg = statistics_registry->createMsg();
+  return static_cast<size_t>(std::count_if(
+    statistics_msg.statistics.begin(), statistics_msg.statistics.end(),
+    [&](const auto & statistic) { return statistic.name.rfind(prefix, 0) == 0; }));
+}
+}  // namespace
+
+TEST_F(TestControllerManagerSrvs, duplicate_load_does_not_duplicate_statistics)
+{
+  const std::string controller_name = test_controller::TEST_CONTROLLER_NAME;
+  cm_->set_parameter(
+    rclcpp::Parameter(controller_name + ".type", test_controller::TEST_CONTROLLER_CLASS_NAME));
+  ASSERT_NE(nullptr, cm_->load_controller(controller_name));
+  ASSERT_EQ(nullptr, cm_->load_controller(controller_name));
+
+  EXPECT_EQ(
+    1u, count_cm_statistics_with_prefix(controller_name + ".stats/periodicity/sample_count"));
+}
+
+TEST_F(TestControllerManagerSrvs, failed_load_does_not_register_statistics)
+{
+  const std::string controller_name = test_controller::TEST_CONTROLLER_NAME;
+  cm_->set_parameter(
+    rclcpp::Parameter(controller_name + ".type", test_controller::TEST_CONTROLLER_CLASS_NAME));
+  // A controller cannot be its own fallback, so loading fails after the plugin is created
+  cm_->set_parameter(
+    rclcpp::Parameter(
+      controller_name + ".fallback_controllers", std::vector<std::string>{controller_name}));
+  ASSERT_EQ(nullptr, cm_->load_controller(controller_name));
+
+  EXPECT_EQ(0u, count_cm_statistics_with_prefix(controller_name + ".stats/"));
 }
 
 TEST_F(TestControllerManagerSrvs, cleanup_controller_srv)
