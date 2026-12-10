@@ -20,6 +20,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 #include "gmock/gmock.h"
@@ -109,6 +110,92 @@ TEST(TestableControllerInterface, setting_negative_update_rate_in_configure)
   controller.get_node()->shutdown();
   rclcpp::shutdown();
 }
+
+namespace
+{
+void init_controller(TestableControllerInterface & controller)
+{
+  controller_interface::ControllerInterfaceParams params;
+  params.controller_name = TEST_CONTROLLER_NAME;
+  params.robot_description = "";
+  params.update_rate = 100;
+  params.node_namespace = "";
+  params.node_options = controller.define_custom_node_options();
+  ASSERT_EQ(controller.init(params), controller_interface::return_type::OK);
+}
+}  // namespace
+
+TEST(TestableControllerInterface, remap_parameters_are_parsed_on_configure)
+{
+  rclcpp::init(0, nullptr);
+  TestableControllerInterface controller;
+  init_controller(controller);
+  EXPECT_TRUE(controller.get_command_interfaces_remap().empty());
+  EXPECT_TRUE(controller.get_state_interfaces_remap().empty());
+
+  controller.get_node()->set_parameter(
+    rclcpp::Parameter(
+      "remap.command_interfaces", std::vector<std::string>{"joint1/effort:=joint1/torque"}));
+  controller.get_node()->set_parameter(
+    rclcpp::Parameter(
+      "remap.state_interfaces",
+      std::vector<std::string>{"joint1/effort:=joint1/torque", "joint2/effort:=joint2/current"}));
+
+  ASSERT_EQ(controller.configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+  EXPECT_EQ(
+    controller.get_command_interfaces_remap(),
+    (std::unordered_map<std::string, std::string>{{"joint1/effort", "joint1/torque"}}));
+  EXPECT_EQ(
+    controller.get_state_interfaces_remap(),
+    (std::unordered_map<std::string, std::string>{
+      {"joint1/effort", "joint1/torque"}, {"joint2/effort", "joint2/current"}}));
+
+  controller.get_node()->shutdown();
+  rclcpp::shutdown();
+}
+
+TEST(TestableControllerInterface, remap_parameters_are_documented)
+{
+  rclcpp::init(0, nullptr);
+  TestableControllerInterface controller;
+  init_controller(controller);
+
+  for (const auto & name : {"remap.command_interfaces", "remap.state_interfaces"})
+  {
+    const auto descriptor = controller.get_node()->describe_parameter(name);
+    EXPECT_EQ(descriptor.type, rcl_interfaces::msg::ParameterType::PARAMETER_STRING_ARRAY) << name;
+    EXPECT_FALSE(descriptor.description.empty()) << name;
+  }
+
+  controller.get_node()->shutdown();
+  rclcpp::shutdown();
+}
+
+class RemapParamErrorTest : public ::testing::TestWithParam<std::vector<std::string>>
+{
+};
+
+TEST_P(RemapParamErrorTest, invalid_remap_fails_configure)
+{
+  rclcpp::init(0, nullptr);
+  TestableControllerInterface controller;
+  init_controller(controller);
+  controller.get_node()->set_parameter(rclcpp::Parameter("remap.command_interfaces", GetParam()));
+  EXPECT_EQ(controller.configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+  controller.get_node()->shutdown();
+  rclcpp::shutdown();
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  InvalidRemaps, RemapParamErrorTest,
+  ::testing::Values(
+    std::vector<std::string>{"joint1/effort"}, std::vector<std::string>{":=joint1/torque"},
+    std::vector<std::string>{"joint1/effort:="},
+    std::vector<std::string>{"joint1/effort:=joint1/torque", "joint1/effort:=joint1/current"},
+    std::vector<std::string>{"joint1/effort:=joint1_torque"},
+    std::vector<std::string>{"joint1/effort:=/torque"},
+    std::vector<std::string>{"joint1/effort:=joint1/"},
+    std::vector<std::string>{"joint1/effort:=/"}));
 
 TEST(TestableControllerInterface, setting_update_rate_in_configure)
 {
