@@ -2971,6 +2971,59 @@ TEST_F(
 class TestControllerManagerChainableControllerFailedActivation
 : public ControllerManagerFixture<controller_manager::ControllerManager>
 {
+protected:
+  static controller_interface::InterfaceConfiguration individual(
+    const std::vector<std::string> & names)
+  {
+    return {controller_interface::interface_configuration_type::INDIVIDUAL, names};
+  }
+
+  // chainable controller commanding command_interface, exporting modified_joint<suffix>/position
+  std::shared_ptr<test_chainable_controller::TestChainableController> add_chainable_controller(
+    const std::string & name, const std::string & command_interface, const std::string & suffix)
+  {
+    auto controller = std::make_shared<test_chainable_controller::TestChainableController>();
+    controller->set_command_interface_configuration(individual({command_interface}));
+    controller->set_state_interface_configuration(individual({"joint2/velocity"}));
+    controller->set_reference_interface_names({"modified_joint" + suffix + "/position"});
+    cm_->add_controller(controller, name, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+    return controller;
+  }
+
+  void configure_controllers(const std::vector<std::string> & names)
+  {
+    for (const auto & name : names)
+    {
+      EXPECT_EQ(controller_interface::return_type::OK, cm_->configure_controller(name));
+    }
+  }
+
+  controller_interface::return_type switch_strict(
+    const std::vector<std::string> & start_controllers,
+    const std::vector<std::string> & stop_controllers = {})
+  {
+    auto switch_future = std::async(
+      std::launch::async, &controller_manager::ControllerManager::switch_controller, cm_,
+      start_controllers, stop_controllers,
+      controller_manager_msgs::srv::SwitchController::Request::STRICT, true,
+      rclcpp::Duration(0, 0));
+    // the updater thread handles the switch, a loaded machine can need more than a few cycles
+    EXPECT_EQ(std::future_status::ready, switch_future.wait_for(std::chrono::seconds(5)))
+      << "switch_controller should be blocking until next update cycle";
+    return switch_future.get();
+  }
+
+  std::vector<std::string> claimed_interfaces(const std::string & controller_name)
+  {
+    for (const auto & controller : cm_->get_loaded_controllers())
+    {
+      if (controller.info.name == controller_name)
+      {
+        return controller.info.claimed_interfaces;
+      }
+    }
+    return {};
+  }
 };
 
 TEST_F(
@@ -3242,6 +3295,610 @@ TEST_F(
       lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE,
       test_controller->get_lifecycle_state().id());
   }
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_activation_keeps_restarted_chainable_controller_active)
+{
+  const std::string chainable_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string failing_name = "failing_preceding_controller";
+  // chainable controller, active in non-chained mode before the failing switch
+  auto chainable = add_chainable_controller(chainable_name, "joint1/position", "1");
+  // controller claiming the reference interface of the chainable controller, fails on activation
+  auto failing =
+    add_chainable_controller(failing_name, chainable_name + "/modified_joint1/position", "3");
+  failing->fail_on_activate = true;
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({chainable_name, failing_name});
+    EXPECT_EQ(controller_interface::return_type::OK, switch_strict({chainable_name}));
+    EXPECT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
+    EXPECT_FALSE(chainable->is_in_chained_mode());
+
+    // activating the failing controller restarts the chainable controller in chained mode, the
+    // STRICT rollback has to bring it back to the state it had before the switch
+    EXPECT_EQ(controller_interface::return_type::ERROR, switch_strict({failing_name}));
+    EXPECT_NE(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, failing->get_lifecycle_state().id());
+    EXPECT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
+    EXPECT_FALSE(chainable->is_in_chained_mode());
+    EXPECT_EQ(std::vector<std::string>{"joint1/position"}, claimed_interfaces(chainable_name));
+    EXPECT_TRUE(claimed_interfaces(failing_name).empty());
+  }
+
+  // once the failing controller is fixed, it can chain into the chainable controller
+  failing->fail_on_activate = false;
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({failing_name});
+    EXPECT_EQ(controller_interface::return_type::OK, switch_strict({failing_name}));
+    EXPECT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, failing->get_lifecycle_state().id());
+    EXPECT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
+    EXPECT_TRUE(chainable->is_in_chained_mode());
+  }
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_activation_does_not_restore_failed_restarted_chainable_controller)
+{
+  const std::string chainable_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string preceding_name = "preceding_controller";
+  auto chainable = add_chainable_controller(chainable_name, "joint1/position", "1");
+  auto preceding =
+    add_chainable_controller(preceding_name, chainable_name + "/modified_joint1/position", "3");
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({chainable_name, preceding_name});
+    EXPECT_EQ(controller_interface::return_type::OK, switch_strict({chainable_name}));
+    EXPECT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
+
+    // the chainable controller fails once when it is restarted in chained mode and stays inactive,
+    // so it could be activated again, but the STRICT rollback must not retry it
+    const size_t activate_calls = chainable->activate_calls;
+    chainable->fail_on_activate_call = activate_calls + 1;
+    controller_interface::return_type ret = controller_interface::return_type::OK;
+    EXPECT_NO_THROW(ret = switch_strict({preceding_name}));
+    EXPECT_EQ(controller_interface::return_type::ERROR, ret);
+    EXPECT_EQ(activate_calls + 1, chainable->activate_calls);
+    EXPECT_NE(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
+    EXPECT_NE(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, preceding->get_lifecycle_state().id());
+  }
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_activation_restores_explicitly_restarted_controller)
+{
+  const std::string restarted_name = "restarted_controller";
+  const std::string failing_name = "failing_controller";
+  auto restarted = std::make_shared<test_controller::TestController>();
+  restarted->set_command_interface_configuration(individual({"joint1/position"}));
+  restarted->set_state_interface_configuration(individual({"joint2/velocity"}));
+  cm_->add_controller(restarted, restarted_name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+  auto failing = add_chainable_controller(failing_name, "joint2/velocity", "4");
+  failing->fail_on_activate = true;
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({restarted_name, failing_name});
+    EXPECT_EQ(controller_interface::return_type::OK, switch_strict({restarted_name}));
+    EXPECT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, restarted->get_lifecycle_state().id());
+
+    // restart the active controller in the same STRICT switch as the failing controller
+    EXPECT_EQ(
+      controller_interface::return_type::ERROR,
+      switch_strict({restarted_name, failing_name}, {restarted_name}));
+    EXPECT_NE(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, failing->get_lifecycle_state().id());
+    EXPECT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, restarted->get_lifecycle_state().id());
+    EXPECT_EQ(std::vector<std::string>{"joint1/position"}, claimed_interfaces(restarted_name));
+  }
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_activation_restores_restarted_chain_in_chained_mode)
+{
+  const std::string chainable_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string preceding_name = "preceding_controller";
+  const std::string failing_name = "failing_controller";
+  const std::string chained_reference = chainable_name + "/modified_joint1/position";
+  auto chainable = add_chainable_controller(chainable_name, "joint1/position", "1");
+  auto preceding = add_chainable_controller(preceding_name, chained_reference, "3");
+  auto failing = add_chainable_controller(failing_name, "joint2/velocity", "4");
+  failing->fail_on_activate = true;
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({chainable_name, preceding_name, failing_name});
+    EXPECT_EQ(
+      controller_interface::return_type::OK, switch_strict({chainable_name, preceding_name}));
+    EXPECT_TRUE(chainable->is_in_chained_mode());
+
+    // restart the whole chain in the same STRICT switch as the failing controller, the chain has
+    // to come back as it was, with the chainable controller in chained mode
+    EXPECT_EQ(
+      controller_interface::return_type::ERROR,
+      switch_strict(
+        {chainable_name, preceding_name, failing_name}, {chainable_name, preceding_name}));
+    EXPECT_NE(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, failing->get_lifecycle_state().id());
+    EXPECT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
+    EXPECT_TRUE(chainable->is_in_chained_mode());
+    EXPECT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, preceding->get_lifecycle_state().id());
+    EXPECT_EQ(std::vector<std::string>{chained_reference}, claimed_interfaces(preceding_name));
+    EXPECT_EQ(std::vector<std::string>{"joint1/position"}, claimed_interfaces(chainable_name));
+  }
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_activation_does_not_keep_chained_controller_without_restored_preceding)
+{
+  const std::string chainable_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string preceding_name = "preceding_controller";
+  const std::string failing_name = "failing_controller";
+  auto chainable = add_chainable_controller(chainable_name, "joint1/position", "1");
+  auto preceding =
+    add_chainable_controller(preceding_name, chainable_name + "/modified_joint1/position", "3");
+  auto failing = add_chainable_controller(failing_name, "joint2/velocity", "4");
+  failing->fail_on_activate = true;
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({chainable_name, preceding_name, failing_name});
+    EXPECT_EQ(
+      controller_interface::return_type::OK, switch_strict({chainable_name, preceding_name}));
+
+    // the preceding controller comes back in the switch but fails when it is restored, so the
+    // chainable controller must not stay active in chained mode without anyone writing its
+    // reference
+    const size_t preceding_activate_calls = preceding->activate_calls;
+    preceding->fail_on_activate_call = preceding_activate_calls + 2;
+    EXPECT_EQ(
+      controller_interface::return_type::ERROR,
+      switch_strict(
+        {chainable_name, preceding_name, failing_name}, {chainable_name, preceding_name}));
+    // the activation in the switch and the restore both reached on_activate
+    EXPECT_EQ(preceding_activate_calls + 2, preceding->activate_calls);
+    EXPECT_NE(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, preceding->get_lifecycle_state().id());
+    EXPECT_NE(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
+    EXPECT_FALSE(chainable->is_in_chained_mode());
+    EXPECT_TRUE(claimed_interfaces(chainable_name).empty());
+  }
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_activation_does_not_keep_preceding_controller_without_restored_chainable)
+{
+  const std::string chainable_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string preceding_name = "preceding_controller";
+  const std::string failing_name = "failing_controller";
+  auto chainable = add_chainable_controller(chainable_name, "joint1/position", "1");
+  auto preceding =
+    add_chainable_controller(preceding_name, chainable_name + "/modified_joint1/position", "3");
+  auto failing = add_chainable_controller(failing_name, "joint2/velocity", "4");
+  failing->fail_on_activate = true;
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({chainable_name, preceding_name, failing_name});
+    EXPECT_EQ(
+      controller_interface::return_type::OK, switch_strict({chainable_name, preceding_name}));
+
+    // the chainable controller comes back in the switch but fails when it is restored, so the
+    // preceding controller must not stay active writing to an unavailable reference interface
+    const size_t chainable_activate_calls = chainable->activate_calls;
+    chainable->fail_on_activate_call = chainable_activate_calls + 2;
+    EXPECT_EQ(
+      controller_interface::return_type::ERROR,
+      switch_strict(
+        {chainable_name, preceding_name, failing_name}, {chainable_name, preceding_name}));
+    // the activation in the switch and the restore both reached on_activate
+    EXPECT_EQ(chainable_activate_calls + 2, chainable->activate_calls);
+    EXPECT_NE(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
+    EXPECT_FALSE(chainable->is_in_chained_mode());
+    EXPECT_NE(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, preceding->get_lifecycle_state().id());
+    EXPECT_TRUE(claimed_interfaces(preceding_name).empty());
+  }
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_activation_does_not_keep_reader_of_unrestored_exported_state)
+{
+  const std::string provider_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string reader_name = "reader_controller";
+  const std::string failing_name = "failing_controller";
+  const std::string exported_state = provider_name + "/modified_joint2/velocity";
+  auto provider = add_chainable_controller(provider_name, "joint1/position", "1");
+  provider->set_exported_state_interface_names({"modified_joint2/velocity"});
+  auto reader = add_chainable_controller(reader_name, "joint3/velocity", "3");
+  reader->set_state_interface_configuration(individual({exported_state}));
+  auto failing = add_chainable_controller(failing_name, "joint2/velocity", "4");
+  failing->fail_on_activate = true;
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({provider_name, reader_name, failing_name});
+    EXPECT_EQ(controller_interface::return_type::OK, switch_strict({provider_name, reader_name}));
+    EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, reader->get_lifecycle_state().id());
+
+    // the reader is restored before the provider, which then fails its restore, so the reader must
+    // not stay active reading a state interface that nobody updates
+    provider->fail_on_activate_call = provider->activate_calls + 2;
+    EXPECT_EQ(
+      controller_interface::return_type::ERROR,
+      switch_strict({reader_name, provider_name, failing_name}, {reader_name, provider_name}));
+    EXPECT_NE(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, provider->get_lifecycle_state().id());
+    EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, reader->get_lifecycle_state().id());
+    EXPECT_TRUE(claimed_interfaces(reader_name).empty());
+  }
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_activation_does_not_keep_best_effort_writer_of_unrestored_reference)
+{
+  const std::string chainable_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string writer_name = "writer_controller";
+  const std::string failing_name = "failing_controller";
+  const std::string chained_reference = chainable_name + "/modified_joint1/position";
+  auto chainable = add_chainable_controller(chainable_name, "joint1/position", "1");
+  auto writer = add_chainable_controller(writer_name, chained_reference, "3");
+  writer->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL_BEST_EFFORT,
+     {chained_reference}});
+  auto failing = add_chainable_controller(failing_name, "joint2/velocity", "4");
+  failing->fail_on_activate = true;
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({chainable_name, writer_name, failing_name});
+    EXPECT_EQ(controller_interface::return_type::OK, switch_strict({chainable_name}));
+    EXPECT_EQ(controller_interface::return_type::OK, switch_strict({writer_name}));
+    EXPECT_EQ(std::vector<std::string>{chained_reference}, claimed_interfaces(writer_name));
+
+    // the writer is restored before the chainable controller, which then fails its restore; the
+    // reference loaned to the writer is no longer reported by its best-effort configuration
+    chainable->fail_on_activate_call = chainable->activate_calls + 2;
+    EXPECT_EQ(
+      controller_interface::return_type::ERROR,
+      switch_strict({writer_name, chainable_name, failing_name}, {writer_name, chainable_name}));
+    EXPECT_NE(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
+    EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, writer->get_lifecycle_state().id());
+    EXPECT_TRUE(claimed_interfaces(writer_name).empty());
+  }
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_activation_finishes_when_inconsistent_restored_controller_cannot_stop)
+{
+  const std::string chainable_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string preceding_name = "preceding_controller";
+  const std::string failing_name = "failing_controller";
+  auto chainable = add_chainable_controller(chainable_name, "joint1/position", "1");
+  auto preceding =
+    add_chainable_controller(preceding_name, chainable_name + "/modified_joint1/position", "3");
+  auto failing = add_chainable_controller(failing_name, "joint2/velocity", "4");
+  failing->fail_on_activate = true;
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({chainable_name, preceding_name, failing_name});
+    EXPECT_EQ(
+      controller_interface::return_type::OK, switch_strict({chainable_name, preceding_name}));
+
+    // the preceding controller fails its restore and the chainable controller, left in chained
+    // mode without a writer, refuses to be stopped: the rollback has to finish anyway
+    // it is deactivated by the switch, by the rollback, and then by the consistency check
+    // only the third stop is refused, so a retry of the refused stop shows up in the call count
+    // instead of blocking the switch
+    preceding->fail_on_activate_call = preceding->activate_calls + 2;
+    const size_t chainable_deactivate_calls = chainable->deactivate_calls;
+    chainable->fail_on_deactivate_call = chainable_deactivate_calls + 3;
+    EXPECT_EQ(
+      controller_interface::return_type::ERROR,
+      switch_strict(
+        {chainable_name, preceding_name, failing_name}, {chainable_name, preceding_name}));
+    EXPECT_EQ(chainable_deactivate_calls + 3, chainable->deactivate_calls);
+    EXPECT_NE(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, preceding->get_lifecycle_state().id());
+  }
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_activation_rechecks_reader_after_provider_refuses_to_stop)
+{
+  const std::string provider_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string writer_name = "writer_controller";
+  const std::string reader_name = "reader_controller";
+  const std::string failing_name = "failing_controller";
+  const std::string exported_state = provider_name + "/modified_joint2/velocity";
+  auto provider = add_chainable_controller(provider_name, "joint1/position", "1");
+  provider->set_exported_state_interface_names({"modified_joint2/velocity"});
+  auto writer =
+    add_chainable_controller(writer_name, provider_name + "/modified_joint1/position", "3");
+  auto reader = add_chainable_controller(reader_name, "joint3/velocity", "5");
+  reader->set_state_interface_configuration(individual({exported_state}));
+  auto failing = add_chainable_controller(failing_name, "joint2/velocity", "4");
+  failing->fail_on_activate = true;
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({provider_name, writer_name, reader_name, failing_name});
+    EXPECT_EQ(
+      controller_interface::return_type::OK,
+      switch_strict({provider_name, writer_name, reader_name}));
+    EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, reader->get_lifecycle_state().id());
+
+    // the writer fails its restore, so the provider is left in chained mode without a writer and
+    // refuses the stop of the consistency check, which still withdraws its exported state. The
+    // reader can be checked before the provider, it has to be checked again after that stop.
+    writer->fail_on_activate_call = writer->activate_calls + 2;
+    const size_t provider_deactivate_calls = provider->deactivate_calls;
+    provider->fail_on_deactivate_call = provider_deactivate_calls + 3;
+    EXPECT_EQ(
+      controller_interface::return_type::ERROR,
+      switch_strict(
+        {provider_name, writer_name, reader_name, failing_name},
+        {provider_name, writer_name, reader_name}));
+    EXPECT_EQ(provider_deactivate_calls + 3, provider->deactivate_calls);
+    EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, writer->get_lifecycle_state().id());
+    EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, reader->get_lifecycle_state().id());
+    EXPECT_TRUE(claimed_interfaces(reader_name).empty());
+  }
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_fallback_activation_does_not_switch_back_rejected_hardware_switch)
+{
+  const std::string failing_update_name = "failing_update_controller";
+  const std::string chainable_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string writer_name = "writer_controller";
+  const std::string observer_name = "observer_controller";
+  auto failing_update = std::make_shared<test_controller::TestController>();
+  failing_update->set_command_interface_configuration(individual({"joint1/position"}));
+  {
+    controller_manager::ControllerSpec controller_spec;
+    controller_spec.c = failing_update;
+    controller_spec.info.name = failing_update_name;
+    controller_spec.info.type = test_controller::TEST_CONTROLLER_CLASS_NAME;
+    controller_spec.info.fallback_controllers_names = {chainable_name, writer_name};
+    controller_spec.last_update_cycle_time = std::make_shared<rclcpp::Time>(0);
+    cm_->add_controller(controller_spec);
+  }
+  // fallback chain: the writer needs the reference of the chainable controller, which is not
+  // available when the hardware switch of the fallback is prepared, and fails its activation
+  auto chainable = add_chainable_controller(chainable_name, "joint1/position", "1");
+  auto writer =
+    add_chainable_controller(writer_name, chainable_name + "/modified_joint1/position", "3");
+  writer->fail_on_activate = true;
+  // reads joint1/position, which the test actuator changes on every prepare and perform call
+  auto observer = std::make_shared<test_controller::TestController>();
+  observer->set_state_interface_configuration(individual({"joint1/position"}));
+  cm_->add_controller(observer, observer_name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({failing_update_name, chainable_name, writer_name, observer_name});
+    EXPECT_EQ(
+      controller_interface::return_type::OK, switch_strict({failing_update_name, observer_name}));
+  }
+  ASSERT_EQ(1u, observer->get_state_interface_data().size());
+  const double joint1_position = observer->get_state_interface_data()[0];
+
+  failing_update->set_external_commands_for_testing({std::numeric_limits<double>::quiet_NaN()});
+  EXPECT_EQ(
+    controller_interface::return_type::ERROR,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+  EXPECT_NE(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, failing_update->get_lifecycle_state().id());
+  EXPECT_NE(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
+  EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, writer->get_lifecycle_state().id());
+  // the hardware rejected the switch to the fallback, so the rollback has nothing to switch back
+  EXPECT_DOUBLE_EQ(joint1_position, observer->get_state_interface_data()[0]);
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_activation_switches_back_hardware_interface_with_controller_name_prefix)
+{
+  // the hardware interface joint1/position has the name of this controller as prefix
+  const std::string chainable_name = "joint1";
+  const std::string writer_name = "writer_controller";
+  const std::string observer_name = "observer_controller";
+  auto chainable = add_chainable_controller(chainable_name, "joint2/velocity", "1");
+  auto writer = add_chainable_controller(writer_name, "joint1/position", "3");
+  writer->fail_on_activate = true;
+  // reads joint1/position, which the test actuator changes on every prepare and perform call
+  auto observer = std::make_shared<test_controller::TestController>();
+  observer->set_state_interface_configuration(individual({"joint1/position"}));
+  cm_->add_controller(observer, observer_name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({chainable_name, writer_name, observer_name});
+    EXPECT_EQ(
+      controller_interface::return_type::OK, switch_strict({chainable_name, observer_name}));
+    ASSERT_EQ(1u, observer->get_state_interface_data().size());
+    const double joint1_position = observer->get_state_interface_data()[0];
+
+    EXPECT_EQ(controller_interface::return_type::ERROR, switch_strict({writer_name}));
+    EXPECT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, chainable->get_lifecycle_state().id());
+    EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, writer->get_lifecycle_state().id());
+    // the actuator is prepared and performed for the switch and again for the switch back
+    EXPECT_NEAR(joint1_position + 2 * (0.001 + 0.1), observer->get_state_interface_data()[0], 1e-9);
+  }
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_activation_with_provider_error_switches_back_hardware_interface)
+{
+  const std::string provider_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string writer_name = "writer_controller";
+  const std::string observer_name = "observer_controller";
+  auto provider = add_chainable_controller(provider_name, "joint1/position", "1");
+  // the provider leaves the inactive state, but keeps its reference interfaces registered
+  provider->fail_on_activate = true;
+  auto writer =
+    add_chainable_controller(writer_name, provider_name + "/modified_joint1/position", "3");
+  // reads joint1/position, which the test actuator changes on every prepare and perform call
+  auto observer = std::make_shared<test_controller::TestController>();
+  observer->set_state_interface_configuration(individual({"joint1/position"}));
+  cm_->add_controller(observer, observer_name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({provider_name, writer_name, observer_name});
+    EXPECT_EQ(controller_interface::return_type::OK, switch_strict({observer_name}));
+    ASSERT_EQ(1u, observer->get_state_interface_data().size());
+    const double joint1_position = observer->get_state_interface_data()[0];
+
+    EXPECT_EQ(
+      controller_interface::return_type::ERROR, switch_strict({provider_name, writer_name}));
+    const auto provider_state = provider->get_lifecycle_state().id();
+    EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, provider_state);
+    EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, provider_state);
+    EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, writer->get_lifecycle_state().id());
+    // the actuator is prepared and performed for the switch and again for the switch back
+    EXPECT_NEAR(joint1_position + 2 * (0.001 + 0.1), observer->get_state_interface_data()[0], 1e-9);
+  }
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_fallback_activation_with_cleaned_up_chainable_controller)
+{
+  const std::string failing_update_name = "failing_update_controller";
+  const std::string chainable_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string writer_name = "writer_controller";
+  auto failing_update = std::make_shared<test_controller::TestController>();
+  failing_update->set_command_interface_configuration(individual({"joint1/position"}));
+  {
+    controller_manager::ControllerSpec controller_spec;
+    controller_spec.c = failing_update;
+    controller_spec.info.name = failing_update_name;
+    controller_spec.info.type = test_controller::TEST_CONTROLLER_CLASS_NAME;
+    controller_spec.info.fallback_controllers_names = {writer_name};
+    controller_spec.last_update_cycle_time = std::make_shared<rclcpp::Time>(0);
+    cm_->add_controller(controller_spec);
+  }
+  // the fallback writer commands a reference of the chainable controller, which is cleaned up
+  // before the fallback runs, so the reference is gone and the controller has no exported
+  // interfaces
+  auto chainable = add_chainable_controller(chainable_name, "joint2/velocity", "1");
+  auto writer =
+    add_chainable_controller(writer_name, chainable_name + "/modified_joint1/position", "3");
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({failing_update_name, chainable_name, writer_name});
+    // the fallback is checked against the references available before the switch
+    EXPECT_EQ(controller_interface::return_type::OK, switch_strict({chainable_name}));
+    EXPECT_EQ(controller_interface::return_type::OK, switch_strict({failing_update_name}));
+    EXPECT_EQ(controller_interface::return_type::OK, switch_strict({}, {chainable_name}));
+    EXPECT_EQ(controller_interface::return_type::OK, cm_->cleanup_controller(chainable_name));
+  }
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED, chainable->get_lifecycle_state().id());
+
+  failing_update->set_external_commands_for_testing({std::numeric_limits<double>::quiet_NaN()});
+  auto ret = controller_interface::return_type::OK;
+  ASSERT_NO_THROW(ret = cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+  EXPECT_EQ(controller_interface::return_type::ERROR, ret);
+  EXPECT_NE(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, failing_update->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED, chainable->get_lifecycle_state().id());
+  EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, writer->get_lifecycle_state().id());
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
 }
 
 class TestControllerManagerWithHandlingExceptions
