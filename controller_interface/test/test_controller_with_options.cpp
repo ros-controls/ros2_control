@@ -97,6 +97,37 @@ TEST(ControllerWithOption, init_with_node_options_arguments_parameters)
   rclcpp::shutdown();
 }
 
+TEST(ControllerWithOption, init_with_framework_parameter_overrides)
+{
+  char const * const argv[] = {""};
+  int argc = arrlen(argv);
+  rclcpp::init(argc, argv);
+  FriendControllerWithOptions controller;
+  auto controller_node_options = controller.define_custom_node_options();
+  // automatically_declare_parameters_from_overrides declares these before controller_interface
+  controller_node_options.arguments(
+    {"--ros-args", "-p", "parameter_list.parameter1:=1.", "-p", "update_rate:=25", "-p",
+     "is_async:=false", "-p", "type:=test_pkg/TestController"});
+  controller_interface::ControllerInterfaceParams params;
+  params.controller_name = "controller_name";
+  params.robot_description = "";
+  params.update_rate = 50;
+  params.node_namespace = "";
+  params.node_options = controller_node_options;
+  ASSERT_EQ(controller.init(params), controller_interface::return_type::OK);
+  const auto node = controller.get_node();
+  EXPECT_EQ(node->get_parameter("update_rate").as_int(), 25);
+  EXPECT_EQ(node->get_parameter("type").as_string(), "test_pkg/TestController");
+  // the descriptors of the generate_parameter_library definition still apply
+  EXPECT_TRUE(node->describe_parameter("type").read_only);
+  EXPECT_FALSE(node->describe_parameter("update_rate").description.empty());
+  EXPECT_FALSE(node->describe_parameter("is_async").description.empty());
+  EXPECT_FALSE(node->set_parameter(rclcpp::Parameter("type", "other/Controller")).successful);
+
+  node->shutdown();
+  rclcpp::shutdown();
+}
+
 TEST(ControllerWithOption, init_with_node_options_arguments_parameters_file)
 {
   char const * const argv[] = {""};

@@ -2,6 +2,18 @@
 Changelog for package hardware_interface_testing
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+6.14.0 (2026-11-26)
+-------------------
+* Fix periodicity statistics of async hardware components hiding overruns (`#3823 <https://github.com/ros-controls/ros2_control/issues/3823>`_)
+* Sleep periodically in blocking read/write mode when no hardware is active (`#3825 <https://github.com/ros-controls/ros2_control/issues/3825>`_)
+* Contributors: Christoph Fröhlich, Sai Kishor Kothakota
+
+6.13.0 (2026-11-02)
+-------------------
+* Review "Include what you use" (`#3696 <https://github.com/ros-controls/ros2_control/issues/3696>`_)
+* Add GPIO interface validation tests (`#3553 <https://github.com/ros-controls/ros2_control/issues/3553>`_)
+* Contributors: Sai Kishor Kothakota, ktyang
+
 6.12.0 (2026-10-07)
 -------------------
 * Breaking: Remove deprecated methods from Rolling and Lyrical (`#3610 <https://github.com/ros-controls/ros2_control/issues/3610>`_)

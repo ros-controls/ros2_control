@@ -75,14 +75,8 @@ def check_controllers_running(node, cnames, namespace="", state="active", timeou
     found = {cname: False for cname in cnames}  # Define 'found' as a dictionary
     start = time.time()
     # namespace is either "/" (empty) or "/ns" if set
-    if namespace:
-        namespace_api = namespace
-        if not namespace_api.startswith("/"):
-            namespace_api = "/" + namespace_api
-        if namespace.endswith("/"):
-            namespace_api = namespace_api[:-1]
-    else:
-        namespace_api = "/"
+    # Use strip to handle both empty string and "/" correctly, always resulting in absolute namespace
+    namespace_api = "/" + namespace.strip("/")
 
     while time.time() - start < timeout and not all(found.values()):
         node_names_namespaces = node.get_node_names_and_namespaces()
@@ -96,16 +90,10 @@ def check_controllers_running(node, cnames, namespace="", state="active", timeou
 
     found = {cname: False for cname in cnames}  # Define 'found' as a dictionary
     start = time.time()
-    # namespace is either "/" (empty) or "/ns" if set
-    if not namespace:
-        cm = "controller_manager"
-    else:
-        if namespace.endswith("/"):
-            cm = namespace + "controller_manager"
-        else:
-            cm = namespace + "/controller_manager"
+    # Build absolute service name from namespace_api to avoid resolving against test node's namespace
+    cm_service = namespace_api.rstrip("/") + "/controller_manager"
     while time.time() - start < timeout and not all(found.values()):
-        controllers = list_controllers(node, cm, 5.0).controller
+        controllers = list_controllers(node, cm_service, 5.0).controller
         assert controllers, "No controllers found!"
         for c in controllers:
             for cname in cnames:
@@ -128,14 +116,13 @@ def check_if_js_published(topic, joint_names):
       joint_names (list of str): The expected joint names in the JointState message.
 
     Raises:
-      AssertionError: If the topic is not found, the number of joints in the message is incorrect,
+      RuntimeError: If no message is received on the topic within the timeout.
+      AssertionError: If the number of joints in the message is incorrect,
               or the joint names do not match the expected names.
     """
-    wait_for_topics = WaitForTopics([(topic, JointState)], timeout=20.0)
-    assert wait_for_topics.wait(), f"Topic '{topic}' not found!"
-    msgs = wait_for_topics.received_messages(topic)
-    msg = msgs[0]
-    assert len(msg.name) == len(joint_names), "Wrong number of joints in message"
-    # use a set to compare the joint names, as the order might be different
-    assert set(msg.name) == set(joint_names), "Wrong joint names"
-    wait_for_topics.shutdown()
+    # context manager guarantees shutdown() (own context + non-daemon spin thread) on failure too
+    with WaitForTopics([(topic, JointState)], timeout=20.0) as wait_for_topics:
+        msg = wait_for_topics.received_messages(topic)[0]
+        assert len(msg.name) == len(joint_names), "Wrong number of joints in message"
+        # use a set to compare the joint names, as the order might be different
+        assert set(msg.name) == set(joint_names), "Wrong joint names"

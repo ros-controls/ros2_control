@@ -61,6 +61,14 @@ TEST(TestableControllerInterface, init)
 
   // update_rate is set to controller_manager's rate
   ASSERT_EQ(controller.get_update_rate(), 10u);
+  // and so is the parameter reported to `ros2 param get`
+  ASSERT_EQ(controller.get_node()->get_parameter("update_rate").as_int(), 10);
+  // the removed top-level thread_priority is replaced by async_parameters.thread_priority
+  EXPECT_FALSE(controller.get_node()->has_parameter("thread_priority"));
+  // type is declared read-only, for documentation and validation of controller configs only
+  ASSERT_TRUE(controller.get_node()->has_parameter("type"));
+  EXPECT_EQ(controller.get_node()->get_parameter("type").as_string(), "");
+  EXPECT_TRUE(controller.get_node()->describe_parameter("type").read_only);
 
   // Even after configure is 10
   controller.configure();
@@ -114,6 +122,9 @@ TEST(TestableControllerInterface, setting_update_rate_in_configure)
   node_options_arguments.push_back("--ros-args");
   node_options_arguments.push_back("-p");
   node_options_arguments.push_back("update_rate:=2812");
+  // as written in the controller's section of the params file
+  node_options_arguments.push_back("-p");
+  node_options_arguments.push_back("type:=test_pkg/TestController");
   node_options = node_options.arguments(node_options_arguments);
   controller_interface::ControllerInterfaceParams params;
   params.controller_name = TEST_CONTROLLER_NAME;
@@ -131,6 +142,7 @@ TEST(TestableControllerInterface, setting_update_rate_in_configure)
   soft_joint_limits.max_position = 1.0;
   params.soft_joint_limits["joint1"] = soft_joint_limits;
   ASSERT_EQ(controller.init(params), controller_interface::return_type::OK);
+  EXPECT_EQ(controller.get_node()->get_parameter("type").as_string(), "test_pkg/TestController");
 
   // initialize executor to be able to get parameter update
   auto executor =

@@ -60,7 +60,9 @@ enum class return_type : std::uint8_t
  * @enum NONE - Claim no interfaces.
  * @enum INDIVIDUAL_BEST_EFFORT - Claim the available interfaces from the specified individual
  * interfaces.
- * @enum REGEX - Claim interfaces matching the specified regular expressions.
+ * @enum REGEX - Claim interfaces matching the specified regular expressions. Each entry must fully
+ * match the interface name, so plain interface names can be mixed with patterns. Entries matching
+ * no available interface are skipped, and an interface matched by several entries is claimed once.
  */
 enum class interface_configuration_type : std::uint8_t
 {
@@ -290,8 +292,14 @@ public:
    * Wrapper function for templated node's declare_parameter() which checks if
    * parameter is already declared.
    * For use in all components that inherit from ControllerInterfaceBase
+   *
+   * \deprecated Declare the parameters with generate_parameter_library, or call
+   * get_node()->declare_parameter() directly.
    */
   template <typename ParameterT>
+  [[deprecated(
+    "Declare parameters with generate_parameter_library or get_node()->declare_parameter() "
+    "instead. This method will be removed in the future ROS 2 releases.")]]
   auto auto_declare(const std::string & name, const ParameterT & default_value)
   {
     if (!get_node()->has_parameter(name))
