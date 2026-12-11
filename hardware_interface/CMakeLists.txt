@@ -90,6 +90,9 @@ if(BUILD_TESTING)
   ament_add_gmock(test_lexical_casts test/test_lexical_casts.cpp)
   target_link_libraries(test_lexical_casts hardware_interface)
 
+  ament_add_gmock(test_statistics_types test/test_statistics_types.cpp)
+  target_link_libraries(test_statistics_types hardware_interface)
+
   ament_add_gmock(test_time_window_statistics test/test_time_window_statistics.cpp)
   target_link_libraries(test_time_window_statistics hardware_interface)
 
