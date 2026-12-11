@@ -3807,6 +3807,61 @@ TEST_F(
   }
 }
 
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_fallback_activation_with_cleaned_up_chainable_controller)
+{
+  const std::string failing_update_name = "failing_update_controller";
+  const std::string chainable_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string writer_name = "writer_controller";
+  auto failing_update = std::make_shared<test_controller::TestController>();
+  failing_update->set_command_interface_configuration(individual({"joint1/position"}));
+  {
+    controller_manager::ControllerSpec controller_spec;
+    controller_spec.c = failing_update;
+    controller_spec.info.name = failing_update_name;
+    controller_spec.info.type = test_controller::TEST_CONTROLLER_CLASS_NAME;
+    controller_spec.info.fallback_controllers_names = {writer_name};
+    controller_spec.last_update_cycle_time = std::make_shared<rclcpp::Time>(0);
+    cm_->add_controller(controller_spec);
+  }
+  // the fallback writer commands a reference of the chainable controller, which is cleaned up
+  // before the fallback runs, so the reference is gone and the controller has no exported
+  // interfaces
+  auto chainable = add_chainable_controller(chainable_name, "joint2/velocity", "1");
+  auto writer =
+    add_chainable_controller(writer_name, chainable_name + "/modified_joint1/position", "3");
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({failing_update_name, chainable_name, writer_name});
+    // the fallback is checked against the references available before the switch
+    EXPECT_EQ(controller_interface::return_type::OK, switch_strict({chainable_name}));
+    EXPECT_EQ(controller_interface::return_type::OK, switch_strict({failing_update_name}));
+    EXPECT_EQ(controller_interface::return_type::OK, switch_strict({}, {chainable_name}));
+    EXPECT_EQ(controller_interface::return_type::OK, cm_->cleanup_controller(chainable_name));
+  }
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED, chainable->get_lifecycle_state().id());
+
+  failing_update->set_external_commands_for_testing({std::numeric_limits<double>::quiet_NaN()});
+  auto ret = controller_interface::return_type::OK;
+  ASSERT_NO_THROW(ret = cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+  EXPECT_EQ(controller_interface::return_type::ERROR, ret);
+  EXPECT_NE(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, failing_update->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED, chainable->get_lifecycle_state().id());
+  EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, writer->get_lifecycle_state().id());
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+}
+
 class TestControllerManagerWithHandlingExceptions
 : public ControllerManagerFixture<controller_manager::ControllerManager>
 {

@@ -491,9 +491,22 @@ bool is_controller_reference_interface(
   {
     return false;
   }
-  return ros2_control::has_item(
-    resource_manager->get_controller_reference_interface_names(following_ctrl_it->info.name),
-    interface_name);
+  if (is_controller_active(following_ctrl_it->c) || is_controller_inactive(following_ctrl_it->c))
+  {
+    try
+    {
+      return ros2_control::has_item(
+        resource_manager->get_controller_reference_interface_names(following_ctrl_it->info.name),
+        interface_name);
+    }
+    catch (const std::out_of_range &)
+    {
+      // a failed cleanup leaves the controller inactive without exported interfaces
+    }
+  }
+  // Without exported interfaces only an existing interface can be a hardware interface. A name
+  // that does not exist is left out, as it would make the hardware reject the whole switch back.
+  return !resource_manager->command_interface_exists(interface_name);
 }
 
 void get_full_chain_spec(
