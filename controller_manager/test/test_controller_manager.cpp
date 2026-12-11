@@ -3809,6 +3809,45 @@ TEST_F(
 
 TEST_F(
   TestControllerManagerChainableControllerFailedActivation,
+  test_strict_failed_activation_with_provider_error_switches_back_hardware_interface)
+{
+  const std::string provider_name = test_chainable_controller::TEST_CONTROLLER_NAME;
+  const std::string writer_name = "writer_controller";
+  const std::string observer_name = "observer_controller";
+  auto provider = add_chainable_controller(provider_name, "joint1/position", "1");
+  // the provider leaves the inactive state, but keeps its reference interfaces registered
+  provider->fail_on_activate = true;
+  auto writer =
+    add_chainable_controller(writer_name, provider_name + "/modified_joint1/position", "3");
+  // reads joint1/position, which the test actuator changes on every prepare and perform call
+  auto observer = std::make_shared<test_controller::TestController>();
+  observer->set_state_interface_configuration(individual({"joint1/position"}));
+  cm_->add_controller(observer, observer_name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    configure_controllers({provider_name, writer_name, observer_name});
+    EXPECT_EQ(controller_interface::return_type::OK, switch_strict({observer_name}));
+    ASSERT_EQ(1u, observer->get_state_interface_data().size());
+    const double joint1_position = observer->get_state_interface_data()[0];
+
+    EXPECT_EQ(
+      controller_interface::return_type::ERROR, switch_strict({provider_name, writer_name}));
+    const auto provider_state = provider->get_lifecycle_state().id();
+    EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, provider_state);
+    EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, provider_state);
+    EXPECT_NE(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, writer->get_lifecycle_state().id());
+    // the actuator is prepared and performed for the switch and again for the switch back
+    EXPECT_NEAR(joint1_position + 2 * (0.001 + 0.1), observer->get_state_interface_data()[0], 1e-9);
+  }
+}
+
+TEST_F(
+  TestControllerManagerChainableControllerFailedActivation,
   test_strict_failed_fallback_activation_with_cleaned_up_chainable_controller)
 {
   const std::string failing_update_name = "failing_update_controller";

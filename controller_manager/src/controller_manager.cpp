@@ -491,22 +491,19 @@ bool is_controller_reference_interface(
   {
     return false;
   }
-  if (is_controller_active(following_ctrl_it->c) || is_controller_inactive(following_ctrl_it->c))
+  // A controller that failed its activation keeps its reference interfaces registered, so the
+  // lookup does not depend on the lifecycle state.
+  try
   {
-    try
-    {
-      return ros2_control::has_item(
-        resource_manager->get_controller_reference_interface_names(following_ctrl_it->info.name),
-        interface_name);
-    }
-    catch (const std::out_of_range &)
-    {
-      // a failed cleanup leaves the controller inactive without exported interfaces
-    }
+    return ros2_control::has_item(
+      resource_manager->get_controller_reference_interface_names(following_ctrl_it->info.name),
+      interface_name);
   }
-  // Without exported interfaces only an existing interface can be a hardware interface. A name
-  // that does not exist is left out, as it would make the hardware reject the whole switch back.
-  return !resource_manager->command_interface_exists(interface_name);
+  catch (const std::out_of_range &)
+  {
+    // not configured or cleaned up, its reference interfaces were removed with the record
+    return false;
+  }
 }
 
 void get_full_chain_spec(
@@ -2979,7 +2976,10 @@ void ControllerManager::activate_controllers(
     std::vector<std::string> hardware_command_interfaces;
     for (const auto & interface : command_interfaces_to_switch_back)
     {
-      if (!is_controller_reference_interface(interface, rt_controller_list, resource_manager_))
+      // a name that does not exist would make the hardware reject the whole switch back
+      if (
+        resource_manager_->command_interface_exists(interface) &&
+        !is_controller_reference_interface(interface, rt_controller_list, resource_manager_))
       {
         ros2_control::add_item(hardware_command_interfaces, interface);
       }
