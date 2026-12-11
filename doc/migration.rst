@@ -161,6 +161,24 @@ ControllerInterfaceBase
 
 controller_manager
 ******************
+* ``controller_interface`` and ``controller_manager`` no longer export ``generate_parameter_library`` to downstream packages: they depend on it only at build time and on ``generate_parameter_library_runtime_cpp`` at runtime, so that the code generator is not installed on the target system. Packages that call ``generate_parameter_library()`` have to add ``find_package(generate_parameter_library REQUIRED)`` and the dependency in their ``package.xml`` themselves, see the `generate_parameter_library README <https://github.com/ros-tooling/generate_parameter_library#readme>`__. (`#3894 <https://github.com/ros-controls/ros2_control/pull/3894>`__)
+
+  .. code-block:: cmake
+
+     # Old: generate_parameter_library was found through controller_interface
+     find_package(controller_interface REQUIRED)
+     generate_parameter_library(my_controller_parameters src/my_controller_parameters.yaml)
+
+     # New
+     find_package(controller_interface REQUIRED)
+     find_package(generate_parameter_library REQUIRED)
+     generate_parameter_library(my_controller_parameters src/my_controller_parameters.yaml)
+
+  .. code-block:: xml
+
+     <!-- New: add to package.xml -->
+     <build_depend>generate_parameter_library</build_depend>
+     <depend>generate_parameter_library_runtime_cpp</depend>
 
 * ``configure_controller`` now performs a single-step lifecycle transition and
   only accepts controllers in the ``unconfigured`` state (`#3196
