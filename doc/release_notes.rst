@@ -36,6 +36,7 @@ controller_manager
 * Controllers without chain relationships are now updated in the order they were loaded, instead of an unspecified order. (`#3781 <https://github.com/ros-controls/ros2_control/pull/3781>`__)
 * With ``hardware_synchronization.expect_blocking_read_write``, the control loop now sleeps periodically at ``update_rate`` without warning when a cycle didn't block while no hardware component is ``active``, instead of spinning at ``minimum_cycle_time``. (`#3825 <https://github.com/ros-controls/ros2_control/pull/3825>`__)
 * A controller's ``<controller_name>.stats/*`` statistics are now registered only once it is successfully added, so a failed or duplicate load no longer leaves stale or duplicate entries. Controllers added through ``add_controller`` now also get these statistics. (`#3879 <https://github.com/ros-controls/ros2_control/pull/3879>`__)
+* The launch test helpers of ``controller_manager.test_utils`` moved to the new ``controller_manager_testing`` package. ``controller_manager.test_utils`` still re-exports them with a ``FutureWarning`` and will be removed after Lyrical. Then ``controller_manager`` also drops its runtime dependency on ``controller_manager_testing``, so installing it no longer pulls in ``launch_testing_ros`` and ``launch_testing``. See the migration guide. (`#3819 <https://github.com/ros-controls/ros2_control/issues/3819>`__)
 
 hardware_interface
 ******************

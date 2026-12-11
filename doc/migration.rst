@@ -204,6 +204,31 @@ controller_manager
         ],
     )
 
+* ``controller_manager.test_utils`` is deprecated in favor of the new ``controller_manager_testing`` package (`#3819 <https://github.com/ros-controls/ros2_control/issues/3819>`__).
+  It still works, prints a ``FutureWarning`` and will be removed after Lyrical, together with ``controller_manager``'s runtime dependency on ``controller_manager_testing``.
+  From then on, ``controller_manager`` no longer installs ``launch_testing_ros``.
+  Packages whose tests use the helpers have to add
+
+  .. code-block:: xml
+
+    <test_depend>controller_manager_testing</test_depend>
+
+  to their ``package.xml`` and change
+
+  .. code-block:: python
+
+    from controller_manager.test_utils import check_controllers_running, check_node_running
+
+  to
+
+  .. code-block:: python
+
+    from controller_manager_testing.test_utils import check_controllers_running, check_node_running
+
+  Packages that import ``launch_testing_ros`` themselves, e.g., for ``WaitForTopics``, have to declare ``<test_depend>launch_testing_ros</test_depend>``.
+  If the ``list_controllers`` service cannot be reached, ``check_controllers_running`` from ``controller_manager_testing.test_utils`` raises a ``RuntimeError``,
+  as ``ServiceNotFoundError`` is defined in ``controller_manager``. ``controller_manager.test_utils`` still raises ``ServiceNotFoundError``.
+
 hardware_interface
 ******************
 
