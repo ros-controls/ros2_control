@@ -1,4 +1,5 @@
 <?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format2.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="2">
   <name>hardware_interface</name>
   <version>6.14.0</version>
@@ -11,7 +12,9 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_gen_version_h</buildtool_depend>
+  <build_depend>fmt</build_depend>
   <build_depend>ros2_control_cmake</build_depend>
+  <build_depend>tinyxml2</build_depend>
 
   <depend>backward_ros</depend>
   <depend>control_msgs</depend>
@@ -24,11 +27,12 @@
   <depend>rcpputils</depend>
   <depend>rcutils</depend>
   <depend>realtime_tools</depend>
-  <depend>tinyxml2</depend>
   <depend>urdf</depend>
-  <depend>fmt</depend>
 
   <exec_depend>sdformat_urdf</exec_depend>
+
+  <build_export_depend>fmt</build_export_depend>
+  <build_export_depend>tinyxml2</build_export_depend>
 
   <test_depend>ament_cmake_gmock</test_depend>
   <test_depend>ros2_control_test_assets</test_depend>
