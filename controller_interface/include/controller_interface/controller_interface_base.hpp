@@ -390,6 +390,14 @@ public:
    */
   void prepare_for_deactivation();
 
+  /**
+   * @brief Undo prepare_for_deactivation() when the deactivation did not happen.
+   *
+   * Called by the controller manager when a switch fails before the controller is deactivated, so
+   * that an async controller which stays active resumes its update cycles. Real-time safe.
+   */
+  void cancel_deactivation();
+
   std::string get_name() const;
 
   /**
