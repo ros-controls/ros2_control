@@ -394,8 +394,7 @@ public:
    * @brief Undo prepare_for_deactivation() when the deactivation did not happen.
    *
    * Called by the controller manager when a switch fails before the controller is deactivated, so
-   * that an async controller which stays active resumes its update cycles. A controller that was
-   * already suppressed before prepare_for_deactivation() stays suppressed. Real-time safe.
+   * that an async controller which stays active resumes its update cycles. Real-time safe.
    */
   void cancel_deactivation();
 
