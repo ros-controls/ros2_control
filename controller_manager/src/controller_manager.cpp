@@ -2506,7 +2506,9 @@ void ControllerManager::reset_async_triggers_after_failed_switch(
     auto controller_it = std::find_if(
       controllers.begin(), controllers.end(),
       std::bind(controller_name_compare, std::placeholders::_1, controller_name));
-    if (controller_it != controllers.end() && is_controller_active(*controller_it->c))
+    if (
+      controller_it != controllers.end() && is_controller_active(*controller_it->c) &&
+      controller_it->c->has_assigned_interfaces())
     {
       controller_it->c->reset_async_triggers();
     }
@@ -2640,19 +2642,15 @@ void ControllerManager::deactivate_controllers(
       try
       {
         const auto new_state = controller->get_node()->deactivate();
-        if (new_state.id() != lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
-        {
-          controller->release_interfaces();
+        controller->release_interfaces();
 
-          // if it is a chainable controller, make the reference interfaces unavailable on
-          // deactivation
-          if (controller->is_chainable())
-          {
-            controller->set_chained_mode(false);
-            resource_manager_->make_controller_exported_state_interfaces_unavailable(
-              controller_name);
-            resource_manager_->make_controller_reference_interfaces_unavailable(controller_name);
-          }
+        // if it is a chainable controller, make the reference interfaces unavailable on
+        // deactivation
+        if (controller->is_chainable())
+        {
+          controller->set_chained_mode(false);
+          resource_manager_->make_controller_exported_state_interfaces_unavailable(controller_name);
+          resource_manager_->make_controller_reference_interfaces_unavailable(controller_name);
         }
         if (new_state.id() != lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE)
         {

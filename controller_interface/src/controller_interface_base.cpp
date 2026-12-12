@@ -306,6 +306,11 @@ void ControllerInterfaceBase::assign_interfaces(
   state_interfaces_ = std::forward<decltype(state_interfaces)>(state_interfaces);
 }
 
+bool ControllerInterfaceBase::has_assigned_interfaces() const
+{
+  return !command_interfaces_.empty() || !state_interfaces_.empty();
+}
+
 void ControllerInterfaceBase::release_interfaces()
 {
   command_interfaces_.clear();

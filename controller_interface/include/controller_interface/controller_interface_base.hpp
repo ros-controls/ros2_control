@@ -249,6 +249,9 @@ public:
 
   bool is_async() const;
 
+  /// Returns true if the controller currently holds assigned command or state interfaces.
+  bool has_assigned_interfaces() const;
+
   const std::string & get_robot_description() const;
 
   /**

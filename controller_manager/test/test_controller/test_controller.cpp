@@ -99,6 +99,10 @@ controller_interface::return_type TestController::update(
   }
   update_period_ = period;
   ++internal_counter;
+  if (is_async())
+  {
+    async_update_count.fetch_add(1, std::memory_order_relaxed);
+  }
 
   // set value to hardware to produce and test different behaviors there
   if (!std::isnan(set_first_command_interface_value_to))
@@ -215,18 +219,6 @@ CallbackReturn TestController::on_activate(const rclcpp_lifecycle::State & /*pre
 
   return CallbackReturn::SUCCESS;
 }
-
-CallbackReturn TestController::on_deactivate(const rclcpp_lifecycle::State & /*previous_state*/)
-{
-  verify_internal_lifecycle_id(get_lifecycle_id(), get_lifecycle_state().id());
-  if (fail_on_deactivate)
-  {
-    return CallbackReturn::FAILURE;
-  }
-  return CallbackReturn::SUCCESS;
-}
-
-size_t TestController::get_command_interface_count() const { return command_interfaces_.size(); }
 
 CallbackReturn TestController::on_cleanup(const rclcpp_lifecycle::State & /*previous_state*/)
 {
