@@ -54,6 +54,8 @@ public:
 
   CallbackReturn on_activate(const rclcpp_lifecycle::State & previous_state) override;
 
+  CallbackReturn on_deactivate(const rclcpp_lifecycle::State & previous_state) override;
+
   CallbackReturn on_cleanup(const rclcpp_lifecycle::State & previous_state) override;
 
   CallbackReturn on_shutdown(const rclcpp_lifecycle::State & previous_state) override;
@@ -66,6 +68,8 @@ public:
   std::vector<double> get_state_interface_data() const;
 
   void set_external_commands_for_testing(const std::vector<double> & commands);
+
+  size_t get_command_interface_count() const;
 
   rclcpp::Service<example_interfaces::srv::SetBool>::SharedPtr service_;
   unsigned int internal_counter = 0;
@@ -87,6 +91,7 @@ public:
   bool throw_on_configure = false;
   bool throw_on_activate = false;
   bool throw_on_update = false;
+  bool fail_on_deactivate = false;
 };
 
 }  // namespace test_controller

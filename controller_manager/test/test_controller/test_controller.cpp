@@ -216,6 +216,18 @@ CallbackReturn TestController::on_activate(const rclcpp_lifecycle::State & /*pre
   return CallbackReturn::SUCCESS;
 }
 
+CallbackReturn TestController::on_deactivate(const rclcpp_lifecycle::State & /*previous_state*/)
+{
+  verify_internal_lifecycle_id(get_lifecycle_id(), get_lifecycle_state().id());
+  if (fail_on_deactivate)
+  {
+    return CallbackReturn::FAILURE;
+  }
+  return CallbackReturn::SUCCESS;
+}
+
+size_t TestController::get_command_interface_count() const { return command_interfaces_.size(); }
+
 CallbackReturn TestController::on_cleanup(const rclcpp_lifecycle::State & /*previous_state*/)
 {
   verify_internal_lifecycle_id(get_lifecycle_id(), get_lifecycle_state().id());

@@ -2640,15 +2640,19 @@ void ControllerManager::deactivate_controllers(
       try
       {
         const auto new_state = controller->get_node()->deactivate();
-        controller->release_interfaces();
-
-        // if it is a chainable controller, make the reference interfaces unavailable on
-        // deactivation
-        if (controller->is_chainable())
+        if (new_state.id() != lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
         {
-          controller->set_chained_mode(false);
-          resource_manager_->make_controller_exported_state_interfaces_unavailable(controller_name);
-          resource_manager_->make_controller_reference_interfaces_unavailable(controller_name);
+          controller->release_interfaces();
+
+          // if it is a chainable controller, make the reference interfaces unavailable on
+          // deactivation
+          if (controller->is_chainable())
+          {
+            controller->set_chained_mode(false);
+            resource_manager_->make_controller_exported_state_interfaces_unavailable(
+              controller_name);
+            resource_manager_->make_controller_reference_interfaces_unavailable(controller_name);
+          }
         }
         if (new_state.id() != lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE)
         {
