@@ -45,6 +45,7 @@ struct ControllerInterfaceBase::ControllerInterfaceBaseImpl
   std::shared_ptr<controller_interface_base::ParamListener> param_listener_;
   controller_interface::ControllerInterfaceParams ctrl_itf_params_;
   std::atomic_bool skip_async_triggers_ = false;
+  std::atomic_bool interfaces_assigned_ = false;
   ControllerUpdateStats trigger_stats_;
   mutable std::atomic<uint8_t> lifecycle_id_ = lifecycle_msgs::msg::State::PRIMARY_STATE_UNKNOWN;
 };
@@ -304,15 +305,17 @@ void ControllerInterfaceBase::assign_interfaces(
 {
   command_interfaces_ = std::forward<decltype(command_interfaces)>(command_interfaces);
   state_interfaces_ = std::forward<decltype(state_interfaces)>(state_interfaces);
+  impl_->interfaces_assigned_.store(true, std::memory_order_release);
 }
 
 bool ControllerInterfaceBase::has_assigned_interfaces() const
 {
-  return !command_interfaces_.empty() || !state_interfaces_.empty();
+  return impl_->interfaces_assigned_.load(std::memory_order_acquire);
 }
 
 void ControllerInterfaceBase::release_interfaces()
 {
+  impl_->interfaces_assigned_.store(false, std::memory_order_release);
   command_interfaces_.clear();
   state_interfaces_.clear();
 }
