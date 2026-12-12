@@ -3716,6 +3716,49 @@ TEST_F(TestAsyncControllerAfterFailedSwitch, keeps_updating_after_switch_timeout
   }
 }
 
+namespace
+{
+class RefusingDeactivationController : public test_controller::TestController
+{
+public:
+  CallbackReturn on_deactivate(const rclcpp_lifecycle::State &) override
+  {
+    return CallbackReturn::FAILURE;
+  }
+};
+}  // namespace
+
+TEST_F(TestAsyncControllerAfterFailedSwitch, stays_suppressed_after_refused_deactivation)
+{
+  auto test_controller = std::make_shared<RefusingDeactivationController>();
+  test_controller->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     ros2_control_test_assets::TEST_SYSTEM_HARDWARE_COMMAND_INTERFACES});
+  cm_->add_controller(
+    test_controller, test_controller::TEST_CONTROLLER_NAME,
+    test_controller::TEST_CONTROLLER_CLASS_NAME);
+  configure_and_activate_async(*this, test_controller, test_controller::TEST_CONTROLLER_NAME);
+  ASSERT_TRUE(async_controller_makes_progress(*cm_, *test_controller));
+
+  // The refused deactivation releases the interfaces but leaves the controller active
+  switch_test_controllers(
+    {}, {test_controller::TEST_CONTROLLER_NAME},
+    controller_manager_msgs::srv::SwitchController::Request::STRICT, std::future_status::timeout,
+    controller_interface::return_type::ERROR);
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, test_controller->get_lifecycle_state().id());
+  ASSERT_FALSE(async_controller_makes_progress(*cm_, *test_controller));
+
+  // A later failed switch must not resume a controller that holds no interfaces
+  EXPECT_EQ(
+    controller_interface::return_type::ERROR,
+    cm_->switch_controller(
+      {}, {test_controller::TEST_CONTROLLER_NAME},
+      controller_manager_msgs::srv::SwitchController::Request::STRICT, true,
+      rclcpp::Duration::from_seconds(0.05)));
+  EXPECT_FALSE(async_controller_makes_progress(*cm_, *test_controller));
+}
+
 class TestAsyncControllerAfterFailedModeSwitch
 : public ControllerManagerFixture<controller_manager::ControllerManager>,
   public testing::WithParamInterface<std::string>
