@@ -45,6 +45,8 @@ struct ControllerInterfaceBase::ControllerInterfaceBaseImpl
   std::shared_ptr<controller_interface_base::ParamListener> param_listener_;
   controller_interface::ControllerInterfaceParams ctrl_itf_params_;
   std::atomic_bool skip_async_triggers_ = false;
+  // skip_async_triggers_ before the last prepare_for_deactivation(), restored on cancel
+  std::atomic_bool skipped_before_prepare_ = false;
   ControllerUpdateStats trigger_stats_;
   mutable std::atomic<uint8_t> lifecycle_id_ = lifecycle_msgs::msg::State::PRIMARY_STATE_UNKNOWN;
 };
@@ -439,13 +441,18 @@ void ControllerInterfaceBase::wait_for_trigger_update_to_finish()
 
 void ControllerInterfaceBase::prepare_for_deactivation()
 {
-  impl_->skip_async_triggers_.store(true, std::memory_order_release);
+  impl_->skipped_before_prepare_.store(
+    impl_->skip_async_triggers_.exchange(true, std::memory_order_acq_rel),
+    std::memory_order_release);
   this->wait_for_trigger_update_to_finish();
 }
 
 void ControllerInterfaceBase::cancel_deactivation()
 {
-  impl_->skip_async_triggers_.store(false, std::memory_order_release);
+  // A controller already suppressed, e.g. after a refused deactivation released its interfaces,
+  // must stay suppressed until it is activated again
+  impl_->skip_async_triggers_.store(
+    impl_->skipped_before_prepare_.load(std::memory_order_acquire), std::memory_order_release);
 }
 
 void ControllerInterfaceBase::stop_async_handler_thread()
