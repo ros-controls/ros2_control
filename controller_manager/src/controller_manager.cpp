@@ -694,6 +694,7 @@ bool ControllerManager::shutdown_controllers()
         get_logger(), "Deactivating controller '%s'", controller.c->get_node()->get_name());
       controller.c->get_node()->deactivate();
       controller.c->release_interfaces();
+      controller.c->set_interfaces_assigned(false);
     }
     if (is_controller_inactive(*controller.c) || is_controller_unconfigured(*controller.c))
     {
@@ -2412,6 +2413,7 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
     {
       message = "Could not switch controllers since prepare command mode switch was rejected.";
       RCLCPP_ERROR(get_logger(), "%s", message.c_str());
+      reset_async_triggers_after_failed_switch(controllers);
       clear_requests();
       return controller_interface::return_type::ERROR;
     }
@@ -2444,6 +2446,7 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
         FMT_COMPILE("Switch controller timed out after {} seconds!"),
         static_cast<double>(switch_params_.timeout.count()) / 1e9);
       RCLCPP_ERROR(get_logger(), "%s", message.c_str());
+      reset_async_triggers_after_failed_switch(controllers);
       clear_requests();
       return controller_interface::return_type::ERROR;
     }
@@ -2459,6 +2462,7 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
           FMT_COMPILE("Switch controller timed out after {} seconds!"),
           static_cast<double>(switch_params_.timeout.count()) / 1e9);
         RCLCPP_ERROR(get_logger(), "%s", message.c_str());
+        reset_async_triggers_after_failed_switch(controllers);
         clear_requests();
         return controller_interface::return_type::ERROR;
       }
@@ -2479,6 +2483,12 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
     resource_manager_, switch_params_.activate_request, switch_params_.deactivate_request,
     strictness, get_logger(), to, message);
 
+  if (switch_result != controller_interface::return_type::OK)
+  {
+    // Use the prepared list before it becomes the unused list and is cleared below.
+    reset_async_triggers_after_failed_switch(to);
+  }
+
   // switch lists
   rt_controllers_wrapper_.switch_updated_list(guard);
   // clear unused list
@@ -2487,6 +2497,23 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
   clear_requests();
 
   return switch_result;
+}
+
+void ControllerManager::reset_async_triggers_after_failed_switch(
+  const std::vector<ControllerSpec> & controllers)
+{
+  for (const auto & controller_name : switch_params_.deactivate_request)
+  {
+    auto controller_it = std::find_if(
+      controllers.begin(), controllers.end(),
+      std::bind(controller_name_compare, std::placeholders::_1, controller_name));
+    if (
+      controller_it != controllers.end() && is_controller_active(*controller_it->c) &&
+      controller_it->c->has_assigned_interfaces())
+    {
+      controller_it->c->reset_async_triggers();
+    }
+  }
 }
 
 controller_interface::ControllerInterfaceBaseSharedPtr ControllerManager::add_controller_impl(
@@ -2617,6 +2644,7 @@ void ControllerManager::deactivate_controllers(
       {
         const auto new_state = controller->get_node()->deactivate();
         controller->release_interfaces();
+        controller->set_interfaces_assigned(false);
 
         // if it is a chainable controller, make the reference interfaces unavailable on
         // deactivation
@@ -2812,6 +2840,7 @@ void ControllerManager::activate_controllers(
       continue;
     }
     controller->assign_interfaces(std::move(command_loans), std::move(state_loans));
+    controller->set_interfaces_assigned(true);
 
     auto new_state = controller->get_lifecycle_state();
     try
@@ -2847,6 +2876,7 @@ void ControllerManager::activate_controllers(
         lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
       is_successful = false;
       controller->release_interfaces();
+      controller->set_interfaces_assigned(false);
       ros2_control::add_items(failed_controllers_command_interfaces, command_interface_names);
       if (controller->is_chainable())
       {

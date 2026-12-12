@@ -249,6 +249,12 @@ public:
 
   bool is_async() const;
 
+  /// Returns true if the controller currently holds assigned command or state interfaces.
+  bool has_assigned_interfaces() const;
+
+  /// Mark whether the controller holds assigned interfaces. Called by the controller manager.
+  void set_interfaces_assigned(bool assigned);
+
   const std::string & get_robot_description() const;
 
   /**
@@ -389,6 +395,19 @@ public:
    * the controller is not running in async mode, the method will do nothing.
    */
   void prepare_for_deactivation();
+
+  /**
+   * @brief Method to reset the async update trigger state after an aborted deactivation.
+   *
+   * This method is called by the controller manager when a pending controller switch fails
+   * after prepare_for_deactivation() was called, but the controller was not deactivated.
+   * It re-enables the async update cycles for controllers running in async mode.
+   *
+   * @note **The method is not real-time safe and shouldn't be called in the RT control loop.**
+   *
+   * If the controller is not running in async mode, the method will do nothing.
+   */
+  void reset_async_triggers();
 
   std::string get_name() const;
 

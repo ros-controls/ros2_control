@@ -819,6 +819,173 @@ TEST_P(TestControllerManagerWithStrictness, async_controller_lifecycle_at_cm_rat
   EXPECT_EQ(1, test_controller.use_count());
 }
 
+TEST_P(TestControllerManagerWithStrictness, async_controller_keeps_updating_after_failed_switch)
+{
+  auto test_controller = std::make_shared<test_controller::TestController>();
+  cm_->add_controller(
+    test_controller, test_controller::TEST_CONTROLLER_NAME,
+    test_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  controller_interface::InterfaceConfiguration cmd_itfs_cfg;
+  cmd_itfs_cfg.type = controller_interface::interface_configuration_type::INDIVIDUAL;
+  for (const auto & interface : ros2_control_test_assets::TEST_ACTUATOR_HARDWARE_COMMAND_INTERFACES)
+  {
+    cmd_itfs_cfg.names.push_back(interface);
+  }
+  test_controller->set_command_interface_configuration(cmd_itfs_cfg);
+
+  controller_interface::InterfaceConfiguration state_itfs_cfg;
+  state_itfs_cfg.type = controller_interface::interface_configuration_type::INDIVIDUAL;
+  for (const auto & interface : ros2_control_test_assets::TEST_ACTUATOR_HARDWARE_STATE_INTERFACES)
+  {
+    state_itfs_cfg.names.push_back(interface);
+  }
+  for (const auto & interface : ros2_control_test_assets::TEST_SENSOR_HARDWARE_STATE_INTERFACES)
+  {
+    state_itfs_cfg.names.push_back(interface);
+  }
+  test_controller->set_state_interface_configuration(state_itfs_cfg);
+
+  test_controller->get_node()->set_parameter({"is_async", true});
+  {
+    ControllerManagerRunner cm_runner(this);
+    cm_->configure_controller(test_controller::TEST_CONTROLLER_NAME);
+  }
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE,
+    test_controller->get_lifecycle_state().id());
+
+  std::vector<std::string> activate = {test_controller::TEST_CONTROLLER_NAME};
+  std::vector<std::string> deactivate = {};
+  auto switch_future = std::async(
+    std::launch::async, &controller_manager::ControllerManager::switch_controller, cm_, activate,
+    deactivate, STRICT, true, rclcpp::Duration(0, 0));
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+  {
+    ControllerManagerRunner cm_runner(this);
+    EXPECT_EQ(controller_interface::return_type::OK, switch_future.get());
+  }
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, test_controller->get_lifecycle_state().id());
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (test_controller->async_update_count.load() == 0 &&
+           std::chrono::steady_clock::now() < deadline)
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  }
+  ASSERT_GE(test_controller->async_update_count.load(), 1u);
+
+  EXPECT_EQ(
+    controller_interface::return_type::ERROR, cm_->switch_controller(
+                                                {}, {test_controller::TEST_CONTROLLER_NAME}, STRICT,
+                                                true, rclcpp::Duration::from_seconds(0.1)));
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, test_controller->get_lifecycle_state().id());
+  const auto counter_before_failed_switch = test_controller->async_update_count.load();
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (test_controller->async_update_count.load() == counter_before_failed_switch &&
+           std::chrono::steady_clock::now() < deadline)
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  }
+  EXPECT_GT(test_controller->async_update_count.load(), counter_before_failed_switch)
+    << "A failed switch must not leave an active async controller without updates";
+
+  auto stop_future = std::async(
+    std::launch::async, &controller_manager::ControllerManager::switch_controller, cm_,
+    std::vector<std::string>{}, activate, STRICT, true, rclcpp::Duration(0, 0));
+  {
+    ControllerManagerRunner cm_runner(this);
+    EXPECT_EQ(controller_interface::return_type::OK, stop_future.get());
+  }
+}
+
+TEST_P(
+  TestControllerManagerWithStrictness,
+  async_controller_without_interfaces_keeps_updating_after_failed_switch)
+{
+  auto test_controller = std::make_shared<test_controller::TestController>();
+  cm_->add_controller(
+    test_controller, test_controller::TEST_CONTROLLER_NAME,
+    test_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  controller_interface::InterfaceConfiguration no_interfaces;
+  no_interfaces.type = controller_interface::interface_configuration_type::NONE;
+  test_controller->set_command_interface_configuration(no_interfaces);
+  test_controller->set_state_interface_configuration(no_interfaces);
+
+  test_controller->get_node()->set_parameter({"is_async", true});
+  {
+    ControllerManagerRunner cm_runner(this);
+    cm_->configure_controller(test_controller::TEST_CONTROLLER_NAME);
+  }
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE,
+    test_controller->get_lifecycle_state().id());
+
+  std::vector<std::string> activate = {test_controller::TEST_CONTROLLER_NAME};
+  std::vector<std::string> deactivate = {};
+  auto switch_future = std::async(
+    std::launch::async, &controller_manager::ControllerManager::switch_controller, cm_, activate,
+    deactivate, STRICT, true, rclcpp::Duration(0, 0));
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
+  {
+    ControllerManagerRunner cm_runner(this);
+    EXPECT_EQ(controller_interface::return_type::OK, switch_future.get());
+  }
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, test_controller->get_lifecycle_state().id());
+  {
+    ControllerManagerRunner cm_runner(this);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (test_controller->async_update_count.load() == 0 &&
+           std::chrono::steady_clock::now() < deadline)
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  }
+  ASSERT_GE(test_controller->async_update_count.load(), 1u);
+
+  EXPECT_EQ(
+    controller_interface::return_type::ERROR, cm_->switch_controller(
+                                                {}, {test_controller::TEST_CONTROLLER_NAME}, STRICT,
+                                                true, rclcpp::Duration::from_seconds(0.1)));
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, test_controller->get_lifecycle_state().id());
+  const auto counter_before_failed_switch = test_controller->async_update_count.load();
+  {
+    ControllerManagerRunner cm_runner(this);
+    const auto deadline = std::chrono::steady_clock::now() + std::chrono::seconds(2);
+    while (test_controller->async_update_count.load() == counter_before_failed_switch &&
+           std::chrono::steady_clock::now() < deadline)
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+  }
+  EXPECT_GT(test_controller->async_update_count.load(), counter_before_failed_switch)
+    << "A failed switch must not leave an async controller without interfaces stopped";
+
+  auto stop_future = std::async(
+    std::launch::async, &controller_manager::ControllerManager::switch_controller, cm_,
+    std::vector<std::string>{}, activate, STRICT, true, rclcpp::Duration(0, 0));
+  {
+    ControllerManagerRunner cm_runner(this);
+    EXPECT_EQ(controller_interface::return_type::OK, stop_future.get());
+  }
+}
+
 TEST_P(TestControllerManagerWithStrictness, per_controller_update_rate)
 {
   auto strictness = GetParam().strictness;

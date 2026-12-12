@@ -15,6 +15,7 @@
 #ifndef TEST_CONTROLLER__TEST_CONTROLLER_HPP_
 #define TEST_CONTROLLER__TEST_CONTROLLER_HPP_
 
+#include <atomic>
 #include <vector>
 
 #include "controller_interface/controller_interface.hpp"
@@ -69,6 +70,7 @@ public:
 
   rclcpp::Service<example_interfaces::srv::SetBool>::SharedPtr service_;
   unsigned int internal_counter = 0;
+  std::atomic<unsigned int> async_update_count{0};
   double activation_processing_time = 0.0;
   // Variable where we store when shutdown was called, pointer because the controller
   // is usually destroyed after shutdown

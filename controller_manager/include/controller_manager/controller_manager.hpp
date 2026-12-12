@@ -447,6 +447,13 @@ private:
    */
   void propagate_deactivation_of_chained_mode(const std::vector<ControllerSpec> & controllers);
 
+  /**
+   * Reset the async update trigger state of controllers that remain active after a failed switch.
+   *
+   * \param[in] controllers list with controllers.
+   */
+  void reset_async_triggers_after_failed_switch(const std::vector<ControllerSpec> & controllers);
+
   /// Check if all the following controllers will be in active state and in the chained mode
   /// after controllers' switch.
   /**
