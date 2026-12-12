@@ -2412,6 +2412,7 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
     {
       message = "Could not switch controllers since prepare command mode switch was rejected.";
       RCLCPP_ERROR(get_logger(), "%s", message.c_str());
+      reset_async_triggers_after_failed_switch(controllers);
       clear_requests();
       return controller_interface::return_type::ERROR;
     }
@@ -2444,6 +2445,7 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
         FMT_COMPILE("Switch controller timed out after {} seconds!"),
         static_cast<double>(switch_params_.timeout.count()) / 1e9);
       RCLCPP_ERROR(get_logger(), "%s", message.c_str());
+      reset_async_triggers_after_failed_switch(controllers);
       clear_requests();
       return controller_interface::return_type::ERROR;
     }
@@ -2459,6 +2461,7 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
           FMT_COMPILE("Switch controller timed out after {} seconds!"),
           static_cast<double>(switch_params_.timeout.count()) / 1e9);
         RCLCPP_ERROR(get_logger(), "%s", message.c_str());
+        reset_async_triggers_after_failed_switch(controllers);
         clear_requests();
         return controller_interface::return_type::ERROR;
       }
@@ -2484,9 +2487,29 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
   // clear unused list
   rt_controllers_wrapper_.get_unused_list(guard).clear();
 
+  if (switch_result != controller_interface::return_type::OK)
+  {
+    reset_async_triggers_after_failed_switch(controllers);
+  }
+
   clear_requests();
 
   return switch_result;
+}
+
+void ControllerManager::reset_async_triggers_after_failed_switch(
+  const std::vector<ControllerSpec> & controllers)
+{
+  for (const auto & controller_name : switch_params_.deactivate_request)
+  {
+    auto controller_it = std::find_if(
+      controllers.begin(), controllers.end(),
+      std::bind(controller_name_compare, std::placeholders::_1, controller_name));
+    if (controller_it != controllers.end() && is_controller_active(*controller_it->c))
+    {
+      controller_it->c->reset_async_triggers();
+    }
+  }
 }
 
 controller_interface::ControllerInterfaceBaseSharedPtr ControllerManager::add_controller_impl(

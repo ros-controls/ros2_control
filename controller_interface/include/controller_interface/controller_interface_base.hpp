@@ -390,6 +390,19 @@ public:
    */
   void prepare_for_deactivation();
 
+  /**
+   * @brief Method to reset the async update trigger state after an aborted deactivation.
+   *
+   * This method is called by the controller manager when a pending controller switch fails
+   * after prepare_for_deactivation() was called, but the controller was not deactivated.
+   * It re-enables the async update cycles for controllers running in async mode.
+   *
+   * @note **The method is not real-time safe and shouldn't be called in the RT control loop.**
+   *
+   * If the controller is not running in async mode, the method will do nothing.
+   */
+  void reset_async_triggers();
+
   std::string get_name() const;
 
   /**
