@@ -36,6 +36,7 @@ controller_manager
 * Controllers without chain relationships are now updated in the order they were loaded, instead of an unspecified order. (`#3781 <https://github.com/ros-controls/ros2_control/pull/3781>`__)
 * Controllers can remap the interfaces they claim with the ``remap.command_interfaces`` and ``remap.state_interfaces`` parameters, e.g. ``"joint1/effort:=joint1/torque"``, without changes in the controller. See :ref:`controller_manager <controller_manager_userdoc>` for details. (`#3880 <https://github.com/ros-controls/ros2_control/pull/3880>`__)
 * With ``hardware_synchronization.expect_blocking_read_write``, the control loop now sleeps periodically at ``update_rate`` without warning when a cycle didn't block while no hardware component is ``active``, instead of spinning at ``minimum_cycle_time``. (`#3825 <https://github.com/ros-controls/ros2_control/pull/3825>`__)
+* A controller's ``<controller_name>.stats/*`` statistics are now registered only once it is successfully added, so a failed or duplicate load no longer leaves stale or duplicate entries. Controllers added through ``add_controller`` now also get these statistics. (`#3879 <https://github.com/ros-controls/ros2_control/pull/3879>`__)
 
 hardware_interface
 ******************
