@@ -694,6 +694,7 @@ bool ControllerManager::shutdown_controllers()
         get_logger(), "Deactivating controller '%s'", controller.c->get_node()->get_name());
       controller.c->get_node()->deactivate();
       controller.c->release_interfaces();
+      controller.c->set_interfaces_assigned(false);
     }
     if (is_controller_inactive(*controller.c) || is_controller_unconfigured(*controller.c))
     {
@@ -2643,6 +2644,7 @@ void ControllerManager::deactivate_controllers(
       {
         const auto new_state = controller->get_node()->deactivate();
         controller->release_interfaces();
+        controller->set_interfaces_assigned(false);
 
         // if it is a chainable controller, make the reference interfaces unavailable on
         // deactivation
@@ -2838,6 +2840,7 @@ void ControllerManager::activate_controllers(
       continue;
     }
     controller->assign_interfaces(std::move(command_loans), std::move(state_loans));
+    controller->set_interfaces_assigned(true);
 
     auto new_state = controller->get_lifecycle_state();
     try
@@ -2873,6 +2876,7 @@ void ControllerManager::activate_controllers(
         lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
       is_successful = false;
       controller->release_interfaces();
+      controller->set_interfaces_assigned(false);
       ros2_control::add_items(failed_controllers_command_interfaces, command_interface_names);
       if (controller->is_chainable())
       {

@@ -252,6 +252,9 @@ public:
   /// Returns true if the controller currently holds assigned command or state interfaces.
   bool has_assigned_interfaces() const;
 
+  /// Mark whether the controller holds assigned interfaces. Called by the controller manager.
+  void set_interfaces_assigned(bool assigned);
+
   const std::string & get_robot_description() const;
 
   /**

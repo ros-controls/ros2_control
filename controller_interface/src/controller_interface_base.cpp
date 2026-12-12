@@ -308,6 +308,11 @@ void ControllerInterfaceBase::assign_interfaces(
   impl_->interfaces_assigned_.store(true, std::memory_order_release);
 }
 
+void ControllerInterfaceBase::set_interfaces_assigned(bool assigned)
+{
+  impl_->interfaces_assigned_.store(assigned, std::memory_order_release);
+}
+
 bool ControllerInterfaceBase::has_assigned_interfaces() const
 {
   return impl_->interfaces_assigned_.load(std::memory_order_acquire);
