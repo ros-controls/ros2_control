@@ -876,13 +876,13 @@ TEST_P(TestControllerManagerWithStrictness, async_controller_keeps_updating_afte
   }
   ASSERT_GE(test_controller->internal_counter, 1u);
 
-  const auto counter_before_failed_switch = test_controller->internal_counter;
   EXPECT_EQ(
     controller_interface::return_type::ERROR, cm_->switch_controller(
                                                 {}, {test_controller::TEST_CONTROLLER_NAME}, STRICT,
                                                 true, rclcpp::Duration::from_seconds(0.1)));
   ASSERT_EQ(
     lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, test_controller->get_lifecycle_state().id());
+  const auto counter_before_failed_switch = test_controller->internal_counter;
 
   {
     ControllerManagerRunner cm_runner(this);

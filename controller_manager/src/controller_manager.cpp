@@ -2482,15 +2482,16 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
     resource_manager_, switch_params_.activate_request, switch_params_.deactivate_request,
     strictness, get_logger(), to, message);
 
+  if (switch_result != controller_interface::return_type::OK)
+  {
+    // Use the prepared list before it becomes the unused list and is cleared below.
+    reset_async_triggers_after_failed_switch(to);
+  }
+
   // switch lists
   rt_controllers_wrapper_.switch_updated_list(guard);
   // clear unused list
   rt_controllers_wrapper_.get_unused_list(guard).clear();
-
-  if (switch_result != controller_interface::return_type::OK)
-  {
-    reset_async_triggers_after_failed_switch(controllers);
-  }
 
   clear_requests();
 
