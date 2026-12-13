@@ -277,7 +277,7 @@ There are two scripts to interact with controller manager from launch files:
 .. code-block:: console
 
     $ ros2 run controller_manager spawner -h
-    usage: spawner [-h] [-c CONTROLLER_MANAGER] [-p PARAM_FILE] [--load-only] [--inactive] [--reconfigure] [-u] [--controller-manager-timeout CONTROLLER_MANAGER_TIMEOUT] [--switch-timeout SWITCH_TIMEOUT] [--service-call-timeout SERVICE_CALL_TIMEOUT] [--activate-as-group] [--switch-asap | --no-switch-asap] [--controller-ros-args CONTROLLER_ROS_ARGS] controller_names [controller_names ...]
+    usage: spawner [-h] [-c CONTROLLER_MANAGER] [-p PARAM_FILE] [--load-only] [--inactive] [--reconfigure] [-u] [--unload-on-configure-failure | --no-unload-on-configure-failure] [--controller-manager-timeout CONTROLLER_MANAGER_TIMEOUT] [--switch-timeout SWITCH_TIMEOUT] [--service-call-timeout SERVICE_CALL_TIMEOUT] [--activate-as-group] [--switch-asap | --no-switch-asap] [--controller-ros-args CONTROLLER_ROS_ARGS] controller_names [controller_names ...]
 
     positional arguments:
       controller_names      List of controllers
@@ -292,6 +292,8 @@ There are two scripts to interact with controller manager from launch files:
       --inactive            Load and configure the controller, however do not activate them
       --reconfigure         Cleanup and configure the controller again
       -u, --unload-on-kill  Wait until this application is interrupted (SIGINT or SIGTERM) and deactivate/unload controllers
+      --unload-on-configure-failure, --no-unload-on-configure-failure
+                            Unload the controller if it fails to configure, so it can be spawned again with fixed parameters
       --controller-manager-timeout CONTROLLER_MANAGER_TIMEOUT
                             Time to wait for the controller manager service to be available
       --switch-timeout SWITCH_TIMEOUT
@@ -310,6 +312,10 @@ There are two scripts to interact with controller manager from launch files:
 
     With ``--unload-on-kill``, the first SIGINT or SIGTERM starts the deactivate/unload sequence and any further
     SIGINT/SIGTERM is ignored until it finishes, so pressing Ctrl-C repeatedly cannot leave controllers loaded.
+
+    By default, the spawner unloads a controller that fails to configure before exiting with an error, so it can be
+    spawned again after the parameters are fixed. With ``--no-unload-on-configure-failure``, the controller stays loaded
+    in the ``unconfigured`` state; spawning it again then does not reload the parameter files.
 
 .. note::
   If a single parameter file is used for multiple controllers, the spawner will automatically forward the resolved path(s) to each controller. The following methods are recommended:
@@ -364,7 +370,7 @@ The ``spawner`` now supports per controller arguments, while parsing the argumen
     Usage: spawner [global_options] --controller <name> [controller_options] --controller <name> ...
 
     Global Options:
-    usage: spawner [-c CONTROLLER_MANAGER] [--controller-manager-timeout CONTROLLER_MANAGER_TIMEOUT] [--switch-timeout SWITCH_TIMEOUT] [--service-call-timeout SERVICE_CALL_TIMEOUT] [--activate-as-group] [--switch-asap | --no-switch-asap] [-u] [-h]
+    usage: spawner [-c CONTROLLER_MANAGER] [--controller-manager-timeout CONTROLLER_MANAGER_TIMEOUT] [--switch-timeout SWITCH_TIMEOUT] [--service-call-timeout SERVICE_CALL_TIMEOUT] [--activate-as-group] [--switch-asap | --no-switch-asap] [-u] [--unload-on-configure-failure | --no-unload-on-configure-failure] [-h]
 
     options:
       -c CONTROLLER_MANAGER, --controller-manager CONTROLLER_MANAGER
@@ -379,6 +385,8 @@ The ``spawner`` now supports per controller arguments, while parsing the argumen
       --switch-asap, --no-switch-asap
                             Switch controllers as soon as possible
       -u, --unload-on-kill  Deactivate the active controllers and unload them on SIGINT or SIGTERM
+      --unload-on-configure-failure, --no-unload-on-configure-failure
+                            Unload the controller if it fails to configure, so it can be spawned again with fixed parameters
       -h, --help            Show help
 
     Controller Options:
