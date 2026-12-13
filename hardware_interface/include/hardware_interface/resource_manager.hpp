@@ -15,25 +15,34 @@
 #ifndef HARDWARE_INTERFACE__RESOURCE_MANAGER_HPP_
 #define HARDWARE_INTERFACE__RESOURCE_MANAGER_HPP_
 
+#include <functional>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <unordered_map>
 #include <vector>
 
 #include "hardware_interface/actuator.hpp"
+#include "hardware_interface/actuator_interface.hpp"
 #include "hardware_interface/hardware_component_info.hpp"
 #include "hardware_interface/hardware_info.hpp"
 #include "hardware_interface/loaned_command_interface.hpp"
 #include "hardware_interface/loaned_state_interface.hpp"
 #include "hardware_interface/sensor.hpp"
+#include "hardware_interface/sensor_interface.hpp"
 #include "hardware_interface/system.hpp"
 #include "hardware_interface/system_interface.hpp"
+#include "hardware_interface/types/hardware_component_params.hpp"
 #include "hardware_interface/types/hardware_interface_return_values.hpp"
 #include "hardware_interface/types/resource_manager_params.hpp"
+#include "rclcpp/clock.hpp"
 #include "rclcpp/duration.hpp"
 #include "rclcpp/executor.hpp"
+#include "rclcpp/logger.hpp"
+#include "rclcpp/node_interfaces/node_clock_interface.hpp"
 #include "rclcpp/node_interfaces/node_logging_interface.hpp"
 #include "rclcpp/time.hpp"
+#include "rclcpp_lifecycle/state.hpp"
 
 namespace hardware_interface
 {
@@ -149,6 +158,17 @@ public:
    * @return false if the resource manager doesn't have any components loaded and initialized.
    */
   bool are_components_initialized() const;
+
+  /// Check if the cached lifecycle state of any hardware component is ACTIVE.
+  /**
+   * Real-time safe: does not block, and only reads the cached lifecycle states. A true result is
+   * no proof that any component blocks in read() or write(), e.g., sensors are never written.
+   *
+   * \return true if at least one component is ACTIVE. Also true, conservatively, if the
+   * components are currently locked (e.g., while loading), even if none is ACTIVE.
+   * \return false otherwise, e.g. if no component is loaded or none is ACTIVE.
+   */
+  bool has_active_components() const;
 
   /// Claim a state interface given its key.
   /**

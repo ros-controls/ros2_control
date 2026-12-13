@@ -113,6 +113,12 @@ def parse_args_advanced(args):
         action="store_true",
         help="Deactivate the active controllers and unload them on SIGINT or SIGTERM",
     )
+    global_parser.add_argument(
+        "--unload-on-configure-failure",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Unload the controller if it fails to configure, so it can be spawned again with fixed parameters",
+    )
     global_parser.add_argument("-h", "--help", action="store_true", help="Show help")
 
     # Per-controller parser
@@ -259,6 +265,13 @@ def parse_native_args(args):
         action="store_true",
     )
     parser.add_argument(
+        "--unload-on-configure-failure",
+        help="Unload the controller if it fails to configure, so it can be spawned again with fixed parameters",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        required=False,
+    )
+    parser.add_argument(
         "--controller-manager-timeout",
         help="Time to wait for the controller manager service to be available",
         required=False,
@@ -357,7 +370,6 @@ def main(args=None):
 
     spawner_ros_params_files = get_ros_params_files(sys.argv[1:])
 
-    # Remove ROS args
     command_line_args = rclpy.utilities.remove_ros_args(args=sys.argv)[1:]
 
     # Check if we are in advanced mode
@@ -374,10 +386,24 @@ def main(args=None):
     switch_asap = global_args.switch_asap
     activate_as_group = global_args.activate_as_group
     unload_on_kill = global_args.unload_on_kill
+    unload_on_configure_failure = global_args.unload_on_configure_failure
     node = None
     lock = None
 
+    shutdown_requested = False
+
     def _on_shutdown_signal(signum, frame):
+        # Set before touching the handlers: a signal arriving mid-registration re-enters here.
+        nonlocal shutdown_requested
+        if shutdown_requested:
+            return
+        shutdown_requested = True
+        try:
+            signal.signal(signal.SIGINT, signal.SIG_IGN)
+            signal.signal(signal.SIGTERM, signal.SIG_IGN)
+        except (KeyboardInterrupt, Exception):
+            # The flag is already set, so a re-entry returned without raising.
+            pass
         raise KeyboardInterrupt()
 
     signal.signal(signal.SIGINT, _on_shutdown_signal)
@@ -550,6 +576,22 @@ def main(args=None):
                         logger.error(
                             bcolors.FAIL + "Failed to configure controller" + bcolors.ENDC
                         )
+                        if unload_on_configure_failure:
+                            ret = unload_controller(
+                                node,
+                                controller_manager_name,
+                                controller_name,
+                                controller_manager_timeout,
+                                service_call_timeout,
+                            )
+                            if ret.ok:
+                                logger.info(f"Unloaded controller : {controller_name}")
+                            else:
+                                logger.error(
+                                    bcolors.FAIL
+                                    + f"Failed to unload controller : {controller_name}"
+                                    + bcolors.ENDC
+                                )
                         return 1
 
                 if not controller["inactive"]:
@@ -613,17 +655,6 @@ def main(args=None):
             time.sleep(1)
 
     except KeyboardInterrupt:
-        # Ignore further SIGINTs so a second signal cannot interrupt cleanup.
-        # Without this, a signal delivered while rclpy's C extension returns to
-        # Python can raise a second KeyboardInterrupt inside the except block,
-        # skipping the deactivate/unload calls and leaving controllers loaded.
-        # The try/except guards against coverage's trace function raising a
-        # second KeyboardInterrupt during the signal.signal() call itself.
-        try:
-            signal.signal(signal.SIGINT, signal.SIG_IGN)
-            signal.signal(signal.SIGTERM, signal.SIG_IGN)
-        except (KeyboardInterrupt, Exception):
-            pass
         if unload_on_kill:
             logger.info("KeyboardInterrupt successfully captured!")
 

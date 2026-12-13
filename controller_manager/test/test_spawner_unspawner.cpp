@@ -15,13 +15,20 @@
 #ifndef _USE_MATH_DEFINES
 #define _USE_MATH_DEFINES
 #endif
+#include <algorithm>
+#include <chrono>
 #include <cmath>
+#include <cstdio>
 #include <cstdlib>
+#include <future>
 #include <memory>
+#include <sstream>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "controller_manager/controller_manager.hpp"
+#include "controller_manager_msgs/srv/switch_controller.hpp"
 #include "controller_manager_test_common.hpp"
 #include "gmock/gmock.h"
 #include "lifecycle_msgs/msg/state.hpp"
@@ -130,6 +137,25 @@ TEST_F(TestLoadController, spawner_without_manager_errors_with_given_timeout)
 TEST_F(TestLoadController, spawner_without_type_parameter_or_arg_errors)
 {
   EXPECT_NE(call_spawner("ctrl_1 -c test_controller_manager"), 0) << "Missing .type parameter";
+}
+
+TEST_F(TestLoadController, spawner_empty_controller_ros_args_followed_by_remap)
+{
+  cm_->set_parameter(rclcpp::Parameter("ctrl_1.type", test_controller::TEST_CONTROLLER_CLASS_NAME));
+
+  ControllerManagerRunner cm_runner(this);
+  ASSERT_EQ(
+    call_spawner(
+      "ctrl_1 -c test_controller_manager --controller-ros-args '' "
+      "--controller-ros-args '-r /ctrl_1/set_bool:=/set_bool'"),
+    0);
+  ASSERT_EQ(cm_->get_loaded_controllers().size(), 1ul);
+  EXPECT_EQ(
+    cm_->get_loaded_controllers()[0].c->get_lifecycle_state().id(),
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+  auto node = rclcpp::Node::make_shared("set_bool_client");
+  auto set_bool_service = node->create_client<example_interfaces::srv::SetBool>("/set_bool");
+  EXPECT_TRUE(set_bool_service->wait_for_service(std::chrono::seconds(2)));
 }
 
 TEST_F(TestLoadController, spawner_test_type_in_param)
@@ -417,7 +443,7 @@ TEST_F(TestLoadController, spawner_test_with_wildcard_entries_with_no_ctrl_name)
 
   ASSERT_EQ(cm_->get_loaded_controllers().size(), 3ul);
 
-  auto wildcard_ctrl_3 = cm_->get_loaded_controllers()[0];
+  auto wildcard_ctrl_3 = cm_->get_loaded_controllers()[2];
   ASSERT_EQ(wildcard_ctrl_3.info.name, "wildcard_ctrl_3");
   ASSERT_EQ(wildcard_ctrl_3.info.type, test_controller::TEST_CONTROLLER_CLASS_NAME);
   ASSERT_EQ(
@@ -433,7 +459,7 @@ TEST_F(TestLoadController, spawner_test_with_wildcard_entries_with_no_ctrl_name)
     lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
   verify_ctrl_parameter(wildcard_ctrl_2.c->get_node(), false);
 
-  auto wildcard_ctrl_1 = cm_->get_loaded_controllers()[2];
+  auto wildcard_ctrl_1 = cm_->get_loaded_controllers()[0];
   ASSERT_EQ(wildcard_ctrl_1.info.name, "wildcard_ctrl_1");
   ASSERT_EQ(wildcard_ctrl_1.info.type, test_controller::TEST_CONTROLLER_CLASS_NAME);
   ASSERT_EQ(
@@ -470,6 +496,8 @@ TEST_F(TestLoadController, spawner_test_with_global_wildcard_entries)
 
 TEST_F(TestLoadController, spawner_test_failed_activation_of_controllers)
 {
+  constexpr auto kControllerManagerTimeout = "5.0";
+
   const std::string test_file_path =
     std::string(PARAMETERS_FILE_PATH) + std::string("test_controller_spawner_with_interfaces.yaml");
 
@@ -479,14 +507,22 @@ TEST_F(TestLoadController, spawner_test_failed_activation_of_controllers)
     call_spawner(
       "ctrl_with_joint1_command_interface ctrl_with_joint2_command_interface -c "
       "test_controller_manager "
-      "--controller-manager-timeout 1.0 "
+      "--controller-manager-timeout " +
+      std::string(kControllerManagerTimeout) +
+      " "
       "-p " +
       test_file_path),
     0);
 
-  ASSERT_EQ(cm_->get_loaded_controllers().size(), 2ul);
+  ASSERT_TRUE(controller_manager::test::wait_for_loaded_controller_count(cm_, 2ul));
 
-  auto ctrl_with_joint2_command_interface = cm_->get_loaded_controllers()[0];
+  const auto loaded_after_first_spawn = cm_->get_loaded_controllers();
+  const auto it_ctrl_with_joint2_command_interface =
+    controller_manager::test::find_loaded_controller_by_name(
+      loaded_after_first_spawn, "ctrl_with_joint2_command_interface");
+  ASSERT_NE(it_ctrl_with_joint2_command_interface, loaded_after_first_spawn.end());
+  const auto ctrl_with_joint2_command_interface = *it_ctrl_with_joint2_command_interface;
+
   ASSERT_EQ(ctrl_with_joint2_command_interface.info.name, "ctrl_with_joint2_command_interface");
   ASSERT_EQ(
     ctrl_with_joint2_command_interface.info.type, test_controller::TEST_CONTROLLER_CLASS_NAME);
@@ -499,7 +535,12 @@ TEST_F(TestLoadController, spawner_test_failed_activation_of_controllers)
     ctrl_with_joint2_command_interface.c->command_interface_configuration().names,
     std::vector<std::string>({"joint2/velocity"}));
 
-  auto ctrl_with_joint1_command_interface = cm_->get_loaded_controllers()[1];
+  const auto it_ctrl_with_joint1_command_interface =
+    controller_manager::test::find_loaded_controller_by_name(
+      loaded_after_first_spawn, "ctrl_with_joint1_command_interface");
+  ASSERT_NE(it_ctrl_with_joint1_command_interface, loaded_after_first_spawn.end());
+  const auto ctrl_with_joint1_command_interface = *it_ctrl_with_joint1_command_interface;
+
   ASSERT_EQ(ctrl_with_joint1_command_interface.info.name, "ctrl_with_joint1_command_interface");
   ASSERT_EQ(
     ctrl_with_joint1_command_interface.info.type, test_controller::TEST_CONTROLLER_CLASS_NAME);
@@ -515,16 +556,30 @@ TEST_F(TestLoadController, spawner_test_failed_activation_of_controllers)
   EXPECT_EQ(
     call_spawner(
       "ctrl_with_joint1_and_joint2_command_interfaces -c test_controller_manager "
-      "--controller-manager-timeout 1.0 "
+      "--controller-manager-timeout " +
+      std::string(kControllerManagerTimeout) +
+      " "
       "-p " +
       test_file_path),
     256)
     << "Should fail as the ctrl_with_joint1_command_interface and "
        "ctrl_with_joint2_command_interface are active";
 
-  ASSERT_EQ(cm_->get_loaded_controllers().size(), 3ul);
+  ASSERT_TRUE(
+    controller_manager::test::wait_for_loaded_controller(
+      cm_, "ctrl_with_joint1_and_joint2_command_interfaces"))
+    << "Expected the controller to be loaded, even if activation fails.";
+  ASSERT_TRUE(controller_manager::test::wait_for_loaded_controller_count(cm_, 3ul));
 
-  auto ctrl_with_joint1_and_joint2_command_interfaces = cm_->get_loaded_controllers()[0];
+  const auto loaded_after_failed_activation = cm_->get_loaded_controllers();
+  const auto it_ctrl_with_joint1_and_joint2_command_interfaces =
+    controller_manager::test::find_loaded_controller_by_name(
+      loaded_after_failed_activation, "ctrl_with_joint1_and_joint2_command_interfaces");
+  ASSERT_NE(
+    it_ctrl_with_joint1_and_joint2_command_interfaces, loaded_after_failed_activation.end());
+  const auto ctrl_with_joint1_and_joint2_command_interfaces =
+    *it_ctrl_with_joint1_and_joint2_command_interfaces;
+
   ASSERT_EQ(
     ctrl_with_joint1_and_joint2_command_interfaces.info.name,
     "ctrl_with_joint1_and_joint2_command_interfaces");
@@ -544,11 +599,13 @@ TEST_F(TestLoadController, spawner_test_failed_activation_of_controllers)
 
   EXPECT_EQ(call_unspawner("ctrl_with_joint1_command_interface -c test_controller_manager"), 0);
 
-  ASSERT_EQ(cm_->get_loaded_controllers().size(), 2ul);
+  ASSERT_TRUE(controller_manager::test::wait_for_loaded_controller_count(cm_, 2ul));
   EXPECT_EQ(
     call_spawner(
       "ctrl_with_joint1_and_joint2_command_interfaces -c test_controller_manager "
-      "--controller-manager-timeout 1.0 "
+      "--controller-manager-timeout " +
+      std::string(kControllerManagerTimeout) +
+      " "
       "-p " +
       test_file_path),
     256)
@@ -556,11 +613,13 @@ TEST_F(TestLoadController, spawner_test_failed_activation_of_controllers)
 
   EXPECT_EQ(call_unspawner("ctrl_with_joint2_command_interface -c test_controller_manager"), 0);
 
-  ASSERT_EQ(cm_->get_loaded_controllers().size(), 1ul);
+  ASSERT_TRUE(controller_manager::test::wait_for_loaded_controller_count(cm_, 1ul));
   EXPECT_EQ(
     call_spawner(
       "ctrl_with_joint1_and_joint2_command_interfaces -c test_controller_manager "
-      "--controller-manager-timeout 1.0 "
+      "--controller-manager-timeout " +
+      std::string(kControllerManagerTimeout) +
+      " "
       "-p " +
       test_file_path),
     0)
@@ -714,6 +773,101 @@ TEST_F(TestLoadController, unload_on_kill_with_sigterm)
 
   EXPECT_NE(std::system(ss.str().c_str()), 0)
     << "timeout should have killed spawner and returned non 0 code";
+
+  ASSERT_EQ(cm_->get_loaded_controllers().size(), 0ul);
+}
+
+TEST_F(TestLoadController, unload_on_kill_with_repeated_sigint)
+{
+  // Ctrl-C pressed repeatedly must not interrupt the cleanup and leave controllers loaded.
+  ControllerManagerRunner cm_runner(this);
+  cm_->set_parameter(rclcpp::Parameter("ctrl_3.type", test_controller::TEST_CONTROLLER_CLASS_NAME));
+  // timeout is only a safety net in case the spawner never exits
+  const std::string spawner_cmd =
+    "timeout --signal=KILL 30 " + std::string(coveragepy_script) +
+    " $(ros2 pkg prefix controller_manager)/lib/controller_manager/spawner "
+    "ctrl_3 -c test_controller_manager --unload-on-kill";
+  auto spawner_future =
+    std::async(std::launch::async, [spawner_cmd]() { return std::system(spawner_cmd.c_str()); });
+
+  auto is_ctrl_3_active = [this]()
+  {
+    for (const auto & ctrl : cm_->get_loaded_controllers())
+    {
+      if (ctrl.info.name == "ctrl_3")
+      {
+        return ctrl.c->get_lifecycle_state().id() ==
+               lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE;
+      }
+    }
+    return false;
+  };
+  const auto wait_start = std::chrono::steady_clock::now();
+  while (!is_ctrl_3_active())
+  {
+    std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    ASSERT_LT(std::chrono::steady_clock::now() - wait_start, std::chrono::seconds(10))
+      << "Timed out waiting for ctrl_3 to become active";
+  }
+
+  // Signal only once the spawner is parked in its "Waiting until interrupt" loop: a SIGINT that
+  // lands while it is still finishing activation escapes the try/except that owns the cleanup.
+  // Parked means state S and no CPU consumed between two samples; a fixed sleep only moves the
+  // race. The probe needs /proc and pgrep, so on Windows the wait is a no-op.
+#ifdef _WIN32
+  const auto sample_state_and_ticks = [](std::string &) { return false; };
+  constexpr bool proc_available = false;
+#else
+  const auto sample_state_and_ticks = [](std::string & out)
+  {
+    const char * cmd =
+      "pid=$(pgrep -o -f '^python3 -m coverage run .*controller_manager/[s]pawner ctrl_3 ') && "
+      "awk '{print $3, $14+$15}' /proc/$pid/stat 2>/dev/null";
+    FILE * pipe = popen(cmd, "r");
+    if (!pipe)
+    {
+      return false;
+    }
+    char buffer[64] = {0};
+    const bool read_ok = fgets(buffer, sizeof(buffer), pipe) != nullptr;
+    pclose(pipe);
+    out = buffer;
+    while (!out.empty() && (out.back() == '\n' || out.back() == ' '))
+    {
+      out.pop_back();
+    }
+    return read_ok && !out.empty();
+  };
+  constexpr bool proc_available = true;
+#endif
+
+  bool parked = !proc_available;
+  for (int attempt = 0; attempt < 100 && !parked; ++attempt)
+  {
+    std::string first, second;
+    if (sample_state_and_ticks(first))
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(150));
+      parked = sample_state_and_ticks(second) && first == second && second.rfind("S ", 0) == 0;
+    }
+    if (!parked)
+    {
+      std::this_thread::sleep_for(std::chrono::milliseconds(100));
+    }
+  }
+  ASSERT_TRUE(parked) << "The spawner never parked in its wait-for-interrupt loop";
+
+  // Anchored so only the python process is signalled, not the wrapping shell or timeout. Only the
+  // lookup is asserted: kill on an already reaped pid returns non-zero, so the loop may end early.
+  EXPECT_EQ(
+    std::system(
+      "pid=$(pgrep -o -f '^python3 -m coverage run .*controller_manager/[s]pawner ctrl_3 ') && "
+      "test -n \"$pid\" && "
+      "{ for i in $(seq 1 200); do kill -INT $pid 2>/dev/null; done; true; }"),
+    0)
+    << "Failed to find the spawner process to interrupt";
+
+  spawner_future.get();
 
   ASSERT_EQ(cm_->get_loaded_controllers().size(), 0ul);
 }
@@ -984,8 +1138,8 @@ TEST_F(TestLoadController, test_spawner_parsed_controller_ros_args)
   ASSERT_FALSE(ctrl_2_set_bool_service->service_is_ready());
 
   // Check the parameter run_cycle to have the right value
-  ASSERT_EQ("ctrl_2", cm_->get_loaded_controllers()[0].info.name);
-  auto ctrl_2 = cm_->get_loaded_controllers()[0].c->get_node();
+  ASSERT_EQ("ctrl_2", cm_->get_loaded_controllers()[1].info.name);
+  auto ctrl_2 = cm_->get_loaded_controllers()[1].c->get_node();
   if (!ctrl_2->has_parameter("run_cycle"))
   {
     ctrl_2->declare_parameter("run_cycle", -200);
@@ -1587,4 +1741,32 @@ TEST_F(TestLoadController, spawner_test_reconfigure_controller)
     std::vector<std::string>({"joint1/position"}));
 
   cm_->unload_controller("ctrl_1");
+}
+
+TEST_F(TestLoadController, spawner_unload_on_configure_failure)
+{
+  const std::string test_file_path =
+    std::string(PARAMETERS_FILE_PATH) + std::string("test_controller_spawner_with_interfaces.yaml");
+
+  ControllerManagerRunner cm_runner(this);
+  // With --no-unload-on-configure-failure, the controller stays loaded after a failed configure
+  EXPECT_NE(
+    call_spawner(
+      "ctrl_failing_configure -c test_controller_manager --no-unload-on-configure-failure -p " +
+      test_file_path),
+    0);
+  ASSERT_EQ(cm_->get_loaded_controllers().size(), 1ul);
+  EXPECT_EQ(cm_->get_loaded_controllers()[0].info.name, "ctrl_failing_configure");
+  ASSERT_EQ(
+    cm_->unload_controller("ctrl_failing_configure"), controller_interface::return_type::OK);
+  ASSERT_EQ(cm_->get_loaded_controllers().size(), 0ul);
+
+  // Unloading is the default; the controller spawned before the failing one is kept
+  EXPECT_NE(
+    call_spawner(
+      "ctrl_with_joint1_command_interface ctrl_failing_configure -c test_controller_manager -p " +
+      test_file_path),
+    0);
+  ASSERT_EQ(cm_->get_loaded_controllers().size(), 1ul);
+  EXPECT_EQ(cm_->get_loaded_controllers()[0].info.name, "ctrl_with_joint1_command_interface");
 }

@@ -7,8 +7,12 @@ export_windows_symbols()
 
 set(THIS_PACKAGE_INCLUDE_DEPENDS
   fmt
+  generate_parameter_library
   hardware_interface
+  joint_limits
+  lifecycle_msgs
   pal_statistics
+  rclcpp
   rclcpp_lifecycle
   realtime_tools
 )
@@ -18,6 +22,10 @@ find_package(ament_cmake_gen_version_h REQUIRED)
 foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
 endforeach()
+
+generate_parameter_library(controller_interface_parameters
+  src/controller_interface_parameters.yaml
+)
 
 add_library(controller_interface SHARED
   src/controller_interface_base.cpp
@@ -30,7 +38,11 @@ target_include_directories(controller_interface PUBLIC
   ${pal_statistics_INCLUDE_DIRS}
 )
 target_link_libraries(controller_interface PUBLIC
+                      controller_interface_parameters
                       hardware_interface::hardware_interface
+                      joint_limits::joint_limits
+                      ${lifecycle_msgs_TARGETS}
+                      rclcpp::rclcpp
                       rclcpp_lifecycle::rclcpp_lifecycle
                       realtime_tools::realtime_tools
                       ${pal_statistics_LIBRARIES}
@@ -142,7 +154,7 @@ install(
   DIRECTORY include/
   DESTINATION include/controller_interface
 )
-install(TARGETS controller_interface
+install(TARGETS controller_interface controller_interface_parameters
   EXPORT export_controller_interface
   ARCHIVE DESTINATION lib
   LIBRARY DESTINATION lib
@@ -151,5 +163,7 @@ install(TARGETS controller_interface
 
 ament_export_targets(export_controller_interface HAS_LIBRARY_TARGET)
 ament_export_dependencies(${THIS_PACKAGE_INCLUDE_DEPENDS})
+# message packages used only by the header-only semantic_components
+ament_export_dependencies(geometry_msgs sensor_msgs std_msgs)
 ament_package()
 ament_generate_version_header(${PROJECT_NAME})

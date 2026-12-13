@@ -15,24 +15,30 @@
 #ifndef CONTROLLER_INTERFACE__CONTROLLER_INTERFACE_BASE_HPP_
 #define CONTROLLER_INTERFACE__CONTROLLER_INTERFACE_BASE_HPP_
 
+#include <chrono>
+#include <cstdint>
 #include <memory>
+#include <optional>
 #include <string>
 #include <unordered_map>
-#include <utility>
 #include <vector>
-
-#include "realtime_tools/async_function_handler.hpp"
 
 #include "controller_interface/controller_interface_params.hpp"
 #include "hardware_interface/handle.hpp"
+// re-exported for derived controllers (REGISTER_ROS2_CONTROL_INTROSPECTION)
 #include "hardware_interface/introspection.hpp"
 #include "hardware_interface/loaned_command_interface.hpp"
 #include "hardware_interface/loaned_state_interface.hpp"
+#include "joint_limits/joint_limits.hpp"
 
-#include "lifecycle_msgs/msg/state.hpp"
 #include "pal_statistics/pal_statistics_utils.hpp"
+#include "rclcpp/duration.hpp"
+#include "rclcpp/node_options.hpp"
+#include "rclcpp/time.hpp"
 #include "rclcpp/version.h"
 #include "rclcpp_lifecycle/lifecycle_node.hpp"
+#include "rclcpp_lifecycle/node_interfaces/lifecycle_node_interface.hpp"
+#include "rclcpp_lifecycle/state.hpp"
 
 namespace controller_interface
 {
@@ -54,7 +60,9 @@ enum class return_type : std::uint8_t
  * @enum NONE - Claim no interfaces.
  * @enum INDIVIDUAL_BEST_EFFORT - Claim the available interfaces from the specified individual
  * interfaces.
- * @enum REGEX - Claim interfaces matching the specified regular expressions.
+ * @enum REGEX - Claim interfaces matching the specified regular expressions. Each entry must fully
+ * match the interface name, so plain interface names can be mixed with patterns. Entries matching
+ * no available interface are skipped, and an interface matched by several entries is claimed once.
  */
 enum class interface_configuration_type : std::uint8_t
 {
@@ -284,8 +292,14 @@ public:
    * Wrapper function for templated node's declare_parameter() which checks if
    * parameter is already declared.
    * For use in all components that inherit from ControllerInterfaceBase
+   *
+   * \deprecated Declare the parameters with generate_parameter_library, or call
+   * get_node()->declare_parameter() directly.
    */
   template <typename ParameterT>
+  [[deprecated(
+    "Declare parameters with generate_parameter_library or get_node()->declare_parameter() "
+    "instead. This method will be removed in the future ROS 2 releases.")]]
   auto auto_declare(const std::string & name, const ParameterT & default_value)
   {
     if (!get_node()->has_parameter(name))

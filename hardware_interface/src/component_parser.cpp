@@ -15,11 +15,17 @@
 #include <fmt/compile.h>
 #include <tinyxml2.h>
 
+#include <algorithm>
+#include <cmath>
+#include <cstring>
 #include <iostream>
+#include <iterator>
+#include <limits>
 #include <regex>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "rclcpp/version.h"
@@ -974,7 +980,6 @@ void update_interface_limits(const ComponentInfo & joint, joint_limits::JointLim
 
 std::vector<HardwareInfo> parse_control_resources_from_urdf(const std::string & urdf)
 {
-  // Check if everything OK with URDF string
   if (urdf.empty())
   {
     throw std::runtime_error("empty URDF passed to robot");
