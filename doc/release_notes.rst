@@ -14,6 +14,7 @@ controller_interface
 * Added 2 new interface_configuration_types: ``INDIVIDUAL_BEST_EFFORT`` and ``REGEX``. These allow for more flexible controller interface configurations. (`#2902 <https://github.com/ros-controls/ros2_control/pull/2902>`__)
   ``REGEX`` entries may mix plain interface names with patterns, and an interface matched by several entries is claimed only once. (`#3810 <https://github.com/ros-controls/ros2_control/pull/3810>`__)
 * Added new methods ``on_export_state_interfaces_list`` and ``on_export_reference_interfaces_list`` are added exporting the interface pointers for chainable controller. (`#2988 <https://github.com/ros-controls/ros2_control/pull/2988>`__)
+* The controller parameters ``update_rate``, ``is_async`` and ``type`` are now declared via ``generate_parameter_library``, so they come with a description and are documented in the :ref:`controller_manager user doc <doc/ros2_control/controller_manager/doc/userdoc:controller parameters>`. The deprecated ``thread_priority`` controller parameter is removed. (`#3782 <https://github.com/ros-controls/ros2_control/pull/3782>`__)
 
 controller_manager
 ******************
@@ -28,6 +29,7 @@ controller_manager
 * The ``spawner`` now forwards all the parameter files parsed to the spawner node to the spawned controllers. This would support ``allow_substs`` approach. (`#3136 <https://github.com/ros-controls/ros2_control/pull/3136>`__)
 * ``configure_controller`` no longer implicitly cleans up an ``inactive`` controller before configuring; it now strictly requires the ``unconfigured`` state and returns an error otherwise. (`#3196 <https://github.com/ros-controls/ros2_control/pull/3196>`__)
 * The ``spawner`` skips configuring an already configured controller. Use the new ``--reconfigure`` argument to cleanup and configure it again. (`#3196 <https://github.com/ros-controls/ros2_control/pull/3196>`__)
+* The ``spawner`` now unloads a controller that fails to configure, so it can be spawned again with fixed parameters. Use ``--no-unload-on-configure-failure`` to leave it loaded in the ``unconfigured`` state. (`#3899 <https://github.com/ros-controls/ros2_control/pull/3899>`__)
 * The ``spawner`` and ``ros2 control load_controller`` now accept parameter files with the controller namespace split across nested keys (e.g. ``/ns: {controller: {ros__parameters: ...}}``), with or without the leading slash, and match entries (including ``/*`` and ``/**`` wildcards anywhere in the name) and their precedence the same way as ``rclcpp``. (`#3719 <https://github.com/ros-controls/ros2_control/pull/3719>`__)
 * The controller manager now resolves its clocks once per cycle instead of once per controller in the real-time update loop, reducing the per-controller overhead. (`#3754 <https://github.com/ros-controls/ros2_control/pull/3754>`__)
 * The ``list_hardware_interfaces`` and ``list_hardware_components`` services now scale linearly with the number of interfaces, making them significantly faster on robots with many interfaces. (`#3755 <https://github.com/ros-controls/ros2_control/pull/3755>`__)
@@ -35,6 +37,7 @@ controller_manager
 * Controllers without chain relationships are now updated in the order they were loaded, instead of an unspecified order. (`#3781 <https://github.com/ros-controls/ros2_control/pull/3781>`__)
 * With ``hardware_synchronization.expect_blocking_read_write``, the control loop now sleeps periodically at ``update_rate`` without warning when a cycle didn't block while no hardware component is ``active``, instead of spinning at ``minimum_cycle_time``. (`#3825 <https://github.com/ros-controls/ros2_control/pull/3825>`__)
 * The ``~/activity`` topic is now also published when controllers or hardware components are deactivated due to a hardware ``read()`` or ``write()`` failure. Publishing from the real-time loop no longer waits for the controllers lock, which could deadlock with a concurrent controller load, unload or configure. (`#3804 <https://github.com/ros-controls/ros2_control/pull/3804>`__)
+* A controller's ``<controller_name>.stats/*`` statistics are now registered only once it is successfully added, so a failed or duplicate load no longer leaves stale or duplicate entries. Controllers added through ``add_controller`` now also get these statistics. (`#3879 <https://github.com/ros-controls/ros2_control/pull/3879>`__)
 
 hardware_interface
 ******************
@@ -56,6 +59,10 @@ ros2controlcli
 **************
 * Added CLI support for invoking controller cleanup. (`#2414 <https://github.com/ros-controls/ros2_control/pull/2414>`__)
 * Add option ``--all-inactive`` to ``unload_controller`` verb. (`#3466 <https://github.com/ros-controls/ros2_control/pull/3466>`__)
+
+rqt_controller_manager
+**********************
+* Service calls no longer block the GUI. A controller manager that stops responding is deselected automatically, and failed context-menu actions are logged instead of freezing the GUI. (`#3732 <https://github.com/ros-controls/ros2_control/pull/3732>`__)
 
 transmission_interface
 **********************
