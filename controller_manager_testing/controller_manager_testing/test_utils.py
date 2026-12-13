@@ -131,7 +131,6 @@ def check_controllers_running(node, cnames, namespace="", state="active", timeou
     start = time.time()
     # Build absolute service name from namespace_api to avoid resolving against test node's namespace
     cm_service = namespace_api.rstrip("/") + "/controller_manager"
-    # the name is absolute, so there is nothing to expand; create_client applies the remapping rules
     client = _get_client(node, f"{cm_service}/list_controllers")
     while time.time() - start < timeout and not all(found.values()):
         controllers = _list_controllers(node, client).controller
