@@ -13,6 +13,7 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_gen_version_h</buildtool_depend>
   <buildtool_depend>ament_cmake_python</buildtool_depend>
+  <build_depend>fmt</build_depend>
   <build_depend>ros2_control_cmake</build_depend>
 
   <depend>backward_ros</depend>
@@ -20,7 +21,6 @@
   <depend>controller_manager_msgs</depend>
   <depend>diagnostic_msgs</depend>
   <depend>diagnostic_updater</depend>
-  <depend>fmt</depend>
   <depend>generate_parameter_library</depend>
   <depend>hardware_interface</depend>
   <depend>lifecycle_msgs</depend>
@@ -32,14 +32,16 @@
   <depend>realtime_tools</depend>
   <depend>std_msgs</depend>
 
+  <exec_depend>launch</exec_depend>
   <exec_depend>launch_ros</exec_depend>
   <exec_depend>launch_testing_ros</exec_depend>
-  <exec_depend>launch</exec_depend>
   <exec_depend>python3-filelock</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
   <exec_depend>rclpy</exec_depend>
   <exec_depend>ros2param</exec_depend>
   <exec_depend>sensor_msgs</exec_depend>
+
+  <build_export_depend>fmt</build_export_depend>
 
   <test_depend>ament_cmake_gmock</test_depend>
   <test_depend>ament_cmake_pytest</test_depend>

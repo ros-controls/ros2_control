@@ -1,3 +1,5 @@
+<?xml version="1.0"?>
+<?xml-model href="http://download.ros.org/schema/package_format3.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="3">
   <name>joint_limits</name>
   <version>6.14.0</version>
@@ -16,17 +18,19 @@
 
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_gen_version_h</buildtool_depend>
+  <build_depend>fmt</build_depend>
   <build_depend>ros2_control_cmake</build_depend>
 
   <depend>backward_ros</depend>
   <depend>pluginlib</depend>
   <depend>rcl_interfaces</depend>
-  <depend>realtime_tools</depend>
   <depend>rclcpp</depend>
   <depend>rclcpp_lifecycle</depend>
+  <depend>realtime_tools</depend>
   <depend>trajectory_msgs</depend>
   <depend>urdf</depend>
-  <depend>fmt</depend>
+
+  <build_export_depend>fmt</build_export_depend>
 
   <test_depend>ament_cmake_gmock</test_depend>
   <test_depend>generate_parameter_library</test_depend>

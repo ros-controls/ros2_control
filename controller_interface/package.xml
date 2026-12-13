@@ -13,9 +13,9 @@
   <buildtool_depend>ament_cmake</buildtool_depend>
   <buildtool_depend>ament_cmake_gen_version_h</buildtool_depend>
 
+  <build_depend>fmt</build_depend>
   <build_depend>ros2_control_cmake</build_depend>
 
-  <depend>fmt</depend>
   <depend>generate_parameter_library</depend>
   <depend>hardware_interface</depend>
   <depend>joint_limits</depend>
@@ -25,7 +25,7 @@
   <depend>rclcpp_lifecycle</depend>
   <depend>realtime_tools</depend>
 
-  <!-- message headers included by the installed semantic_components headers -->
+  <build_export_depend>fmt</build_export_depend>
   <build_export_depend>geometry_msgs</build_export_depend>
   <build_export_depend>sensor_msgs</build_export_depend>
   <build_export_depend>std_msgs</build_export_depend>
