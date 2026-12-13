@@ -316,7 +316,7 @@ public:
    * @brief Get the value of the handle.
    * @tparam T The type of the value to be retrieved.
    * @return The value of the handle if it accessed successfully, std::nullopt otherwise.
-   * @throws std::runtime_error if T is double and the handle is of another data type, e.g. bool.
+   * @throws std::runtime_error if T does not match the handle's data type, e.g. double for bool.
    *
    * @note The method is thread-safe and non-blocking.
    * @note When different threads access the same handle at same instance, and if they are unable to
@@ -334,7 +334,7 @@ public:
    * @tparam T The type of the value to be retrieved.
    * @param lock The lock to access the value.
    * @return The value of the handle if it accessed successfully, std::nullopt otherwise.
-   * @throws std::runtime_error if T is double and the handle is of another data type, e.g. bool.
+   * @throws std::runtime_error if T does not match the handle's data type, e.g. double for bool.
    *
    * @note The method is thread-safe and non-blocking.
    * @note When different threads access the same handle at same instance, and if they are unable to
@@ -348,37 +348,6 @@ public:
     {
       return std::nullopt;
     }
-    // BEGIN (Handle export change): for backward compatibility
-    // TODO(saikishor) return value_ if old functionality is removed
-    if constexpr (std::is_same_v<T, double>)
-    {
-      switch (data_type_)
-      {
-        case HandleDataType::DOUBLE:
-          return std::get<double>(value_);
-        case HandleDataType::BOOL:     // fallthrough
-        case HandleDataType::FLOAT32:  // fallthrough
-        case HandleDataType::UINT8:    // fallthrough
-        case HandleDataType::INT8:     // fallthrough
-        case HandleDataType::UINT16:   // fallthrough
-        case HandleDataType::INT16:    // fallthrough
-        case HandleDataType::UINT32:   // fallthrough
-        case HandleDataType::INT32:    // fallthrough
-        case HandleDataType::UINT64:   // fallthrough
-        case HandleDataType::INT64:    // fallthrough
-          throw std::runtime_error(
-            fmt::format(
-              FMT_COMPILE(
-                "Data type: '{}' will not be casted to double for interface: {}. Use "
-                "get_optional<{}>() instead."),
-              data_type_.to_string(), get_name(), data_type_.to_string()));
-        default:
-          throw std::runtime_error(
-            fmt::format(
-              FMT_COMPILE("Data type: '{}' cannot be casted to double for interface: {}"),
-              data_type_.to_string(), get_name()));
-      }
-    }
     try
     {
       return std::get<T>(value_);
@@ -390,7 +359,6 @@ public:
           FMT_COMPILE("Invalid data type: '{}' access for interface: {} expected: '{}'"),
           get_type_name<T>(), get_name(), data_type_.to_string()));
     }
-    // END
   }
 
   /**
@@ -400,7 +368,7 @@ public:
    * @param wait_for_lock If true, the method will wait for the lock to be available, else it will
    * try to get the lock without blocking.
    * @return true if the value is retrieved successfully, false otherwise.
-   * @throws std::runtime_error if T is double and the handle is of another data type, e.g. bool.
+   * @throws std::runtime_error if T does not match the handle's data type, e.g. double for bool.
    *
    * @note The method is thread-safe.
    * @note This method is real-time safe or non-blocking, only if wait_for_lock is set to false.
@@ -513,7 +481,7 @@ protected:
    * @param lock The lock to access the value.
    * @param value The variable to store the retrieved value.
    * @return true if the value is retrieved successfully, false otherwise.
-   * @throws std::runtime_error if T is double and the handle is of another data type, e.g. bool.
+   * @throws std::runtime_error if T does not match the handle's data type, e.g. double for bool.
    * @note The method is thread-safe and non-blocking.
    * @note Ideal for the data types that are large in size to avoid copy during return.
    */
@@ -523,38 +491,6 @@ protected:
     if (!lock.owns_lock())
     {
       return false;
-    }
-    // BEGIN (Handle export change): for backward compatibility
-    // TODO(saikishor) get value_ if old functionality is removed
-    if constexpr (std::is_same_v<T, double>)
-    {
-      switch (data_type_)
-      {
-        case HandleDataType::DOUBLE:
-          value = std::get<double>(value_);
-          return true;
-        case HandleDataType::BOOL:     // fallthrough
-        case HandleDataType::FLOAT32:  // fallthrough
-        case HandleDataType::UINT8:    // fallthrough
-        case HandleDataType::INT8:     // fallthrough
-        case HandleDataType::UINT16:   // fallthrough
-        case HandleDataType::INT16:    // fallthrough
-        case HandleDataType::UINT32:   // fallthrough
-        case HandleDataType::INT32:    // fallthrough
-        case HandleDataType::UINT64:   // fallthrough
-        case HandleDataType::INT64:    // fallthrough
-          throw std::runtime_error(
-            fmt::format(
-              FMT_COMPILE(
-                "Data type: '{}' will not be casted to double for interface: {}. Use "
-                "get_optional<{}>() instead."),
-              data_type_.to_string(), get_name(), data_type_.to_string()));
-        default:
-          throw std::runtime_error(
-            fmt::format(
-              FMT_COMPILE("Data type: '{}' cannot be casted to double for interface: {}"),
-              data_type_.to_string(), get_name()));
-      }
     }
     try
     {
