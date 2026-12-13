@@ -570,43 +570,23 @@ def main(args=None):
                 )
                 if not ret.ok:
                     logger.error(bcolors.FAIL + "Failed to configure controller" + bcolors.ENDC)
-                    return 1
-<<<<<<< HEAD
-=======
-                loaded_state = "unconfigured"
-
-            if not controller["load_only"]:
-                # configure_controller only accepts the unconfigured state
-                if loaded_state == "unconfigured":
-                    ret = configure_controller(
-                        node,
-                        controller_manager_name,
-                        controller_name,
-                        controller_manager_timeout,
-                        service_call_timeout,
-                    )
-                    if not ret.ok:
-                        logger.error(
-                            bcolors.FAIL + "Failed to configure controller" + bcolors.ENDC
+                    if unload_on_configure_failure:
+                        ret = unload_controller(
+                            node,
+                            controller_manager_name,
+                            controller_name,
+                            controller_manager_timeout,
+                            service_call_timeout,
                         )
-                        if unload_on_configure_failure:
-                            ret = unload_controller(
-                                node,
-                                controller_manager_name,
-                                controller_name,
-                                controller_manager_timeout,
-                                service_call_timeout,
+                        if ret.ok:
+                            logger.info(f"Unloaded controller : {controller_name}")
+                        else:
+                            logger.error(
+                                bcolors.FAIL
+                                + f"Failed to unload controller : {controller_name}"
+                                + bcolors.ENDC
                             )
-                            if ret.ok:
-                                logger.info(f"Unloaded controller : {controller_name}")
-                            else:
-                                logger.error(
-                                    bcolors.FAIL
-                                    + f"Failed to unload controller : {controller_name}"
-                                    + bcolors.ENDC
-                                )
-                        return 1
->>>>>>> f5c1cea (Unload controllers that fail to configure in the spawner (#3899))
+                    return 1
 
                 if not controller["inactive"]:
                     if activate_as_group:

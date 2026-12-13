@@ -274,16 +274,13 @@ There are two scripts to interact with controller manager from launch files:
 .. code-block:: console
 
     $ ros2 run controller_manager spawner -h
-<<<<<<< HEAD
     usage: spawner [-h] [-c CONTROLLER_MANAGER] [-p PARAM_FILE] [-n NAMESPACE] [--load-only] [--inactive] [-u]
+                  [--unload-on-configure-failure | --no-unload-on-configure-failure]
                   [--controller-manager-timeout CONTROLLER_MANAGER_TIMEOUT] [--switch-timeout SWITCH_TIMEOUT]
                   [--service-call-timeout SERVICE_CALL_TIMEOUT] [--activate-as-group]
                   [--switch-asap | --no-switch-asap] [--controller-ros-args CONTROLLER_ROS_ARGS]
                   [--controller [CONTROLLER ...]]
                   controller_names [controller_names ...]
-=======
-    usage: spawner [-h] [-c CONTROLLER_MANAGER] [-p PARAM_FILE] [--load-only] [--inactive] [--reconfigure] [-u] [--unload-on-configure-failure | --no-unload-on-configure-failure] [--controller-manager-timeout CONTROLLER_MANAGER_TIMEOUT] [--switch-timeout SWITCH_TIMEOUT] [--service-call-timeout SERVICE_CALL_TIMEOUT] [--activate-as-group] [--switch-asap | --no-switch-asap] [--controller-ros-args CONTROLLER_ROS_ARGS] controller_names [controller_names ...]
->>>>>>> f5c1cea (Unload controllers that fail to configure in the spawner (#3899))
 
     positional arguments:
       controller_names      List of controllers
@@ -300,15 +297,11 @@ There are two scripts to interact with controller manager from launch files:
                             DEPRECATED Namespace for the controller_manager and the controller(s)
       --load-only           Only load the controller and leave unconfigured.
       --inactive            Load and configure the controller, however do not activate them
-<<<<<<< HEAD
       -u, --unload-on-kill  Wait until this application is interrupted (SIGINT or SIGTERM) and deactivate/unload
                             controllers
-=======
-      --reconfigure         Cleanup and configure the controller again
-      -u, --unload-on-kill  Wait until this application is interrupted (SIGINT or SIGTERM) and deactivate/unload controllers
       --unload-on-configure-failure, --no-unload-on-configure-failure
-                            Unload the controller if it fails to configure, so it can be spawned again with fixed parameters
->>>>>>> f5c1cea (Unload controllers that fail to configure in the spawner (#3899))
+                            Unload the controller if it fails to configure, so it can be spawned again with fixed
+                            parameters
       --controller-manager-timeout CONTROLLER_MANAGER_TIMEOUT
                             Time to wait for the controller manager service to be available
       --switch-timeout SWITCH_TIMEOUT
