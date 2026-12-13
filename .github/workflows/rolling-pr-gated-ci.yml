@@ -11,6 +11,7 @@ on:
       - '**.cpp'
       - '**.py'
       - '**.yaml'
+      - '!.pre-commit-config.yaml'
       - '.github/workflows/*.yml'
       - '**/package.xml'
       - '**/CMakeLists.txt'
@@ -21,11 +22,19 @@ on:
       - 'ros_controls.rolling.repos'
       - 'ros_controls.lyrical.repos'
       - 'codecov.yml'
+      - '**.msg'
+      - '**.srv'
+      - '**.xml'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.ref }}
+  # PR runs share a group per PR, so a new push cancels the superseded run.
+  # All other runs (push, schedule, manual) get a unique group: a group holds only one
+  # pending run, so sharing one would silently drop queued branch/scheduled runs.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
   cancel-in-progress: true
 
+# Jobs use `!cancelled()` instead of `always()`: on cancellation GitHub re-evaluates `if` of
+# running jobs, and `always()` keeps them running, so a superseded PR run blocks the next one.
 jobs:
   pre_commit_rolling:
     uses: ros-controls/ros2_control_ci/.github/workflows/reusable-pre-commit.yml@master
@@ -39,7 +48,7 @@ jobs:
 
   semi-binary:
     needs: [pre_commit_rolling, pre_commit_lyrical]
-    if: ${{ always() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
+    if: ${{ !cancelled() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
     uses: ros-controls/ros2_control_ci/.github/workflows/reusable-industrial-ci-with-cache.yml@master
     strategy:
       fail-fast: false
@@ -54,7 +63,7 @@ jobs:
 
   semi-binary-clang:
     needs: [pre_commit_rolling, pre_commit_lyrical]
-    if: ${{ always() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
+    if: ${{ !cancelled() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
     uses: ros-controls/ros2_control_ci/.github/workflows/reusable-industrial-ci-with-cache.yml@master
     strategy:
       fail-fast: false
@@ -73,7 +82,7 @@ jobs:
 
   binary:
     needs: [pre_commit_rolling, pre_commit_lyrical]
-    if: ${{ always() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
+    if: ${{ !cancelled() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
     uses: ros-controls/ros2_control_ci/.github/workflows/reusable-industrial-ci-with-cache.yml@master
     strategy:
       fail-fast: false
@@ -92,7 +101,7 @@ jobs:
 
   coverage_rolling:
     needs: [pre_commit_rolling, pre_commit_lyrical]
-    if: ${{ always() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
+    if: ${{ !cancelled() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
     uses: ros-controls/ros2_control_ci/.github/workflows/reusable-build-coverage.yml@master
     secrets: inherit
     with:
@@ -101,12 +110,12 @@ jobs:
 
   compatibility-build:
     needs: [pre_commit_rolling, pre_commit_lyrical]
-    if: ${{ always() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
+    if: ${{ !cancelled() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
     uses: ros-controls/ros2_control_ci/.github/workflows/reusable-industrial-ci-with-cache.yml@master
     strategy:
       fail-fast: false
       matrix:
-        ROS_DISTRO: [humble, jazzy, kilted, lyrical]
+        ROS_DISTRO: [humble, jazzy, lyrical]
     with:
       target_cmake_args: -DROS2_CONTROL_STRICT_TIMING_TESTS=OFF
       ros_distro: ${{ matrix.ROS_DISTRO }}
@@ -116,7 +125,7 @@ jobs:
 
   abi_check:
     needs: [pre_commit_rolling, pre_commit_lyrical]
-    if: ${{ always() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
+    if: ${{ !cancelled() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
     uses: ros-controls/ros2_control_ci/.github/workflows/reusable-abi-check.yml@master
     strategy:
       fail-fast: false
@@ -127,7 +136,7 @@ jobs:
 
   debian_semi_binary_build:
     needs: [pre_commit_rolling, pre_commit_lyrical]
-    if: ${{ always() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
+    if: ${{ !cancelled() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
     uses: ros-controls/ros2_control_ci/.github/workflows/reusable-debian-build.yml@master
     strategy:
       fail-fast: false
@@ -142,7 +151,7 @@ jobs:
 
   rhel_semi_binary_build:
     needs: [pre_commit_rolling, pre_commit_lyrical]
-    if: ${{ always() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
+    if: ${{ !cancelled() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
     uses: ros-controls/ros2_control_ci/.github/workflows/reusable-rhel-binary-build.yml@master
     strategy:
       fail-fast: false
@@ -157,16 +166,15 @@ jobs:
 
   binary-windows:
     needs: [pre_commit_rolling, pre_commit_lyrical]
-    if: ${{ always() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
+    if: ${{ !cancelled() && needs.pre_commit_rolling.result == 'success' && needs.pre_commit_lyrical.result == 'success' }}
     uses: ros-controls/ros2_control_ci/.github/workflows/reusable-ros-tooling-win-build.yml@master
     with:
       ros_distro: rolling
-      pixi_dependencies: typeguard jinja2 libboost-devel compilers cpp-expected
       upstream_workspace: ros2_control.rolling.repos
 
   build-downstream:
     needs: [semi-binary, semi-binary-clang, binary, coverage_rolling, compatibility-build]
-    if: ${{ always() && needs['semi-binary'].outputs.build_target_workspace_succeeded == 'true' && needs['semi-binary-clang'].outputs.build_target_workspace_succeeded == 'true' && needs.binary.outputs.build_target_workspace_succeeded == 'true' && needs.coverage_rolling.result == 'success' && needs['compatibility-build'].outputs.build_target_workspace_succeeded == 'true' }}
+    if: ${{ !cancelled() && needs['semi-binary'].outputs.build_target_workspace_succeeded == 'true' && needs['semi-binary-clang'].outputs.build_target_workspace_succeeded == 'true' && needs.binary.outputs.build_target_workspace_succeeded == 'true' && needs.coverage_rolling.result == 'success' && needs['compatibility-build'].outputs.build_target_workspace_succeeded == 'true' }}
     uses: ros-controls/ros2_control_ci/.github/workflows/reusable-industrial-ci-with-cache.yml@master
     strategy:
       fail-fast: false

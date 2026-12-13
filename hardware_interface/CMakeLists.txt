@@ -9,6 +9,7 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
   control_msgs
   lifecycle_msgs
   pluginlib
+  rclcpp
   rclcpp_lifecycle
   rcpputils
   rcutils
@@ -76,10 +77,10 @@ if(BUILD_TESTING)
   target_link_libraries(test_macros rcpputils::rcpputils)
 
   ament_add_gmock(test_inst_hardwares test/test_inst_hardwares.cpp)
-  target_link_libraries(test_inst_hardwares hardware_interface rcpputils::rcpputils)
+  target_link_libraries(test_inst_hardwares hardware_interface)
 
   ament_add_gmock(test_joint_handle test/test_handle.cpp)
-  target_link_libraries(test_joint_handle hardware_interface rcpputils::rcpputils)
+  target_link_libraries(test_joint_handle hardware_interface)
 
   # Test helper methods
   ament_add_gmock(test_helpers test/test_helpers.cpp)
@@ -88,6 +89,12 @@ if(BUILD_TESTING)
   # Test lexical casts methods
   ament_add_gmock(test_lexical_casts test/test_lexical_casts.cpp)
   target_link_libraries(test_lexical_casts hardware_interface)
+
+  ament_add_gmock(test_time_window_statistics test/test_time_window_statistics.cpp)
+  target_link_libraries(test_time_window_statistics hardware_interface)
+
+  ament_add_gmock(test_completed_execution_record test/test_completed_execution_record.cpp)
+  target_link_libraries(test_completed_execution_record hardware_interface)
 
   ament_add_gmock(test_component_interfaces test/test_component_interfaces.cpp)
   target_link_libraries(test_component_interfaces hardware_interface ros2_control_test_assets::ros2_control_test_assets)
@@ -115,7 +122,7 @@ if(BUILD_TESTING)
 
   ament_add_gmock(test_generic_system test/mock_components/test_generic_system.cpp)
   target_include_directories(test_generic_system PRIVATE include)
-  target_link_libraries(test_generic_system hardware_interface ros2_control_test_assets::ros2_control_test_assets)
+  target_link_libraries(test_generic_system hardware_interface mock_components ros2_control_test_assets::ros2_control_test_assets)
 endif()
 
 install(

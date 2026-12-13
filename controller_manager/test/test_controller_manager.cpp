@@ -11,12 +11,19 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+#include <chrono>
+#include <cmath>
+#include <future>
+#include <limits>
 #include <memory>
+#include <stdexcept>
 #include <string>
+#include <thread>
 #include <vector>
 
 #include "controller_manager/controller_manager.hpp"
 #include "controller_manager_msgs/msg/controller_manager_activity.hpp"
+#include "controller_manager_msgs/srv/switch_controller.hpp"
 #include "controller_manager_test_common.hpp"
 #include "gmock/gmock.h"
 #include "lifecycle_msgs/msg/state.hpp"
@@ -230,9 +237,9 @@ TEST_P(TestControllerManagerWithStrictness, controller_lifecycle)
   get_cm_status_message(cm_activity_topic, cm_msg);
   ASSERT_EQ(cm_msg.hardware_components.size(), 3u);
   ASSERT_EQ(cm_msg.controllers.size(), 2u);
-  ASSERT_EQ(cm_msg.controllers[0].name, TEST_CONTROLLER2_NAME);
+  ASSERT_EQ(cm_msg.controllers[0].name, test_controller::TEST_CONTROLLER_NAME);
   ASSERT_EQ(cm_msg.controllers[0].state.id, lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
-  ASSERT_EQ(cm_msg.controllers[1].name, test_controller::TEST_CONTROLLER_NAME);
+  ASSERT_EQ(cm_msg.controllers[1].name, TEST_CONTROLLER2_NAME);
   ASSERT_EQ(cm_msg.controllers[1].state.id, lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
 
   EXPECT_EQ(
@@ -266,10 +273,10 @@ TEST_P(TestControllerManagerWithStrictness, controller_lifecycle)
   get_cm_status_message(cm_activity_topic, cm_msg);
   ASSERT_EQ(cm_msg.hardware_components.size(), 3u);
   ASSERT_EQ(cm_msg.controllers.size(), 2u);
-  ASSERT_EQ(cm_msg.controllers[0].name, TEST_CONTROLLER2_NAME);
-  ASSERT_EQ(cm_msg.controllers[0].state.id, expected_ctrl2_state);
-  ASSERT_EQ(cm_msg.controllers[1].name, test_controller::TEST_CONTROLLER_NAME);
-  ASSERT_EQ(cm_msg.controllers[1].state.id, lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+  ASSERT_EQ(cm_msg.controllers[1].name, TEST_CONTROLLER2_NAME);
+  ASSERT_EQ(cm_msg.controllers[1].state.id, expected_ctrl2_state);
+  ASSERT_EQ(cm_msg.controllers[0].name, test_controller::TEST_CONTROLLER_NAME);
+  ASSERT_EQ(cm_msg.controllers[0].state.id, lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
 
   EXPECT_EQ(
     controller_interface::return_type::OK,
@@ -300,10 +307,10 @@ TEST_P(TestControllerManagerWithStrictness, controller_lifecycle)
   get_cm_status_message(cm_activity_topic, cm_msg);
   ASSERT_EQ(cm_msg.hardware_components.size(), 3u);
   ASSERT_EQ(cm_msg.controllers.size(), 2u);
-  ASSERT_EQ(cm_msg.controllers[0].name, TEST_CONTROLLER2_NAME);
-  ASSERT_EQ(cm_msg.controllers[0].state.id, expected_ctrl2_state);
-  ASSERT_EQ(cm_msg.controllers[1].name, test_controller::TEST_CONTROLLER_NAME);
-  ASSERT_EQ(cm_msg.controllers[1].state.id, lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+  ASSERT_EQ(cm_msg.controllers[1].name, TEST_CONTROLLER2_NAME);
+  ASSERT_EQ(cm_msg.controllers[1].state.id, expected_ctrl2_state);
+  ASSERT_EQ(cm_msg.controllers[0].name, test_controller::TEST_CONTROLLER_NAME);
+  ASSERT_EQ(cm_msg.controllers[0].state.id, lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
 
   EXPECT_EQ(
     controller_interface::return_type::OK,
@@ -324,10 +331,10 @@ TEST_P(TestControllerManagerWithStrictness, controller_lifecycle)
   get_cm_status_message(cm_activity_topic, cm_msg);
   ASSERT_EQ(cm_msg.hardware_components.size(), 3u);
   ASSERT_EQ(cm_msg.controllers.size(), 2u);
-  ASSERT_EQ(cm_msg.controllers[0].name, TEST_CONTROLLER2_NAME);
-  ASSERT_EQ(cm_msg.controllers[0].state.id, expected_ctrl2_state);
-  ASSERT_EQ(cm_msg.controllers[1].name, test_controller::TEST_CONTROLLER_NAME);
-  ASSERT_EQ(cm_msg.controllers[1].state.id, lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+  ASSERT_EQ(cm_msg.controllers[1].name, TEST_CONTROLLER2_NAME);
+  ASSERT_EQ(cm_msg.controllers[1].state.id, expected_ctrl2_state);
+  ASSERT_EQ(cm_msg.controllers[0].name, test_controller::TEST_CONTROLLER_NAME);
+  ASSERT_EQ(cm_msg.controllers[0].state.id, lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
 
   EXPECT_EQ(
     controller_interface::return_type::OK,
@@ -352,10 +359,10 @@ TEST_P(TestControllerManagerWithStrictness, controller_lifecycle)
   get_cm_status_message(cm_activity_topic, cm_msg);
   ASSERT_EQ(cm_msg.hardware_components.size(), 3u);
   ASSERT_EQ(cm_msg.controllers.size(), 2u);
-  ASSERT_EQ(cm_msg.controllers[0].name, TEST_CONTROLLER2_NAME);
-  ASSERT_EQ(cm_msg.controllers[0].state.id, expected_ctrl2_state);
-  ASSERT_EQ(cm_msg.controllers[1].name, test_controller::TEST_CONTROLLER_NAME);
-  ASSERT_EQ(cm_msg.controllers[1].state.id, lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+  ASSERT_EQ(cm_msg.controllers[1].name, TEST_CONTROLLER2_NAME);
+  ASSERT_EQ(cm_msg.controllers[1].state.id, expected_ctrl2_state);
+  ASSERT_EQ(cm_msg.controllers[0].name, test_controller::TEST_CONTROLLER_NAME);
+  ASSERT_EQ(cm_msg.controllers[0].state.id, lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
 
   auto unload_future = std::async(
     std::launch::async, &controller_manager::ControllerManager::unload_controller, cm_,
