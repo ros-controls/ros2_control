@@ -386,7 +386,8 @@ def main(args=None):
     switch_asap = global_args.switch_asap
     activate_as_group = global_args.activate_as_group
     unload_on_kill = global_args.unload_on_kill
-    unload_on_configure_failure = global_args.unload_on_configure_failure
+    # The spawner owns the controllers' lifetime with --unload-on-kill, so it must not leave one behind
+    unload_on_configure_failure = global_args.unload_on_configure_failure or unload_on_kill
     node = None
     lock = None
 
