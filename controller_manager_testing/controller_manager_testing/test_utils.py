@@ -47,6 +47,9 @@ def _get_client(node, service_name):
     return clients[service_name]
 
 
+# shortcut: copy of controller_manager.controller_manager_services.service_caller, as depending on
+# controller_manager would be circular while it depends on this package for the deprecated
+# controller_manager.test_utils; replace with its list_controllers once that module is removed
 def _list_controllers(node, client, service_timeout=5.0, call_timeout=10.0, max_attempts=3):
     if not client.service_is_ready():
         node.get_logger().info(f"waiting for service {client.srv_name} to become available...")
