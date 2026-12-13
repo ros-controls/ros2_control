@@ -13,7 +13,6 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
   fmt
   generate_parameter_library
   hardware_interface
-  libstatistics_collector
   lifecycle_msgs
   pluginlib
   rcl
@@ -53,7 +52,6 @@ target_link_libraries(controller_manager PUBLIC
                       rclcpp::rclcpp
                       rclcpp_lifecycle::rclcpp_lifecycle
                       realtime_tools::realtime_tools
-                      libstatistics_collector::libstatistics_collector
                       fmt::fmt
                       ${std_msgs_TARGETS}
                       ${controller_manager_msgs_TARGETS}
@@ -190,6 +188,15 @@ if(BUILD_TESTING)
     ${controller_manager_msgs_TARGETS}
   )
   set_tests_properties(test_controller_manager_srvs PROPERTIES TIMEOUT 120)
+
+  ament_add_gmock(test_controller_manager_periodicity_diagnostics
+    test/test_controller_manager_periodicity_diagnostics.cpp
+  )
+  target_link_libraries(test_controller_manager_periodicity_diagnostics
+    controller_manager
+    test_controller
+    ros2_control_test_assets::ros2_control_test_assets
+  )
 
   ament_add_gmock(test_controller_manager_urdf_passing
     test/test_controller_manager_urdf_passing.cpp

@@ -1,0 +1,38 @@
+name: Humble Windows Semi-Binary Build
+# author: Christoph Fröhlich <christoph.froehlich@ait.ac.at>
+# description: 'Build & test all dependencies from semi-binary packages.'
+
+on:
+  workflow_dispatch:
+  pull_request: &event
+    branches:
+      - humble
+    paths:
+      - '**.hpp'
+      - '**.h'
+      - '**.cpp'
+      - '**.py'
+      - '**.yaml'
+      - '!.pre-commit-config.yaml'
+      - '.github/workflows/humble-semi-binary-build-win.yml'
+      - 'ros2_control.humble.repos'
+      - '**/package.xml'
+      - '**/CMakeLists.txt'
+      - '**.msg'
+      - '**.srv'
+      - '**.xml'
+  push: *event
+
+concurrency:
+  # PR runs share a group per PR, so a new push cancels the superseded run.
+  # All other runs (push, schedule, manual) get a unique group: a group holds only one
+  # pending run, so sharing one would silently drop queued branch/scheduled runs.
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.run_id }}
+  cancel-in-progress: true
+
+jobs:
+  binary-windows:
+    uses: ros-controls/ros2_control_ci/.github/workflows/reusable-ros-tooling-win-build.yml@master
+    with:
+      ros_distro: humble
+      upstream_workspace: ros2_control.humble.repos

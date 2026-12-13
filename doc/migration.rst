@@ -152,6 +152,13 @@ ChainableControllerInterface
   #. Replace every read of ``reference_interfaces_[i]`` with ``ref_itfs_[i]->get_optional()`` and every write with ``ref_itfs_[i]->set_value(...)``. Do the same for the member variables that backed the exported state interfaces. Check ``update_reference_from_subscribers()``, ``update_and_write_commands()``, ``on_set_chained_mode()``, ``on_activate()`` and ``on_deactivate()``, plus the controller's tests.
   #. Search the package for ``reference_interfaces_``, ``state_interfaces_values_``, ``on_export_state_interfaces()`` and ``on_export_reference_interfaces()`` in the controller sources; no matches should remain. Hardware components in the same package still use ``on_export_state_interfaces()``, so ignore matches there.
 
+ControllerInterfaceBase
+-----------------------
+
+* ``auto_declare()`` is deprecated (`#3782 <https://github.com/ros-controls/ros2_control/pull/3782>`__). Declare the controller's parameters with `generate_parameter_library <https://github.com/ros-tooling/generate_parameter_library>`__, or call ``get_node()->declare_parameter()`` directly. Unlike ``auto_declare()``, ``declare_parameter()`` throws if the parameter is already declared.
+* The deprecated ``thread_priority`` controller parameter is removed (`#3782 <https://github.com/ros-controls/ros2_control/pull/3782>`__). Set ``async_parameters.thread_priority`` instead.
+* ``type`` is now declared as a read-only ``string`` parameter on every controller node (`#3782 <https://github.com/ros-controls/ros2_control/pull/3782>`__). Controllers must not declare their own parameter named ``type``: ``declare_parameter("type", ...)`` throws, and a ``type`` parameter of another type in the controller's generate_parameter_library definition fails to read.
+
 controller_manager
 ******************
 
@@ -315,3 +322,5 @@ hardware_interface
 * ``Handle::operator bool()`` has been removed (`#3610 <https://github.com/ros-controls/ros2_control/pull/3610>`__). Use ``is_valid()`` instead.
 
 * ``set_value<T>()`` on a handle now throws a ``std::runtime_error`` if ``T`` does not match the handle's data type, including ``double`` (`#3610 <https://github.com/ros-controls/ros2_control/pull/3610>`__). This error is raised at runtime, not at compile time: ``set_value(0)`` on a double interface throws because ``0`` is an ``int``; use ``set_value(0.0)``. The same applies to ``set_state`` and ``set_command`` of hardware components.
+
+* ``HANDLE_DATATYPE`` has two new alternatives, ``uint64_t`` and ``int64_t``, appended after the existing ones (`#3806 <https://github.com/ros-controls/ros2_control/issues/3806>`__). This changes the ABI of every type and function that uses it, so hardware components and controllers have to be rebuilt against the new version. Code that visits the variant with an overload for each alternative needs overloads for the two new types.
