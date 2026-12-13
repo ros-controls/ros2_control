@@ -3510,8 +3510,6 @@ controller_interface::return_type ControllerManager::update(
 
       const bool first_update_cycle = (*loaded_controller.last_update_cycle_time == zero_time);
       const rclcpp::Time current_time = node_clock_started ? trigger_clock.now() : time;
-      // A negative difference means the clock jumped backwards (e.g. a simulation reset). Fall back
-      // to the nominal period so controllers never integrate over a negative dt.
       const bool clock_jumped_back =
         !first_update_cycle && current_time < *loaded_controller.last_update_cycle_time;
       RCLCPP_WARN_EXPRESSION(

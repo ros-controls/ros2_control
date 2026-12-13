@@ -27,13 +27,9 @@ bool sleep_for_sim_time(
   std::shared_ptr<controller_manager::ControllerManager> cm,
   controller_manager::ControlLoopState & state)
 {
-  // Sleep a relative period instead of waiting for `previous_time + period`: after a backward
-  // clock jump (e.g. a simulation reset) `previous_time` belongs to the old timeline, so that
-  // absolute deadline would block until the new timeline catches up.
+  // previous_time is on the old timeline after a backward jump, so don't sleep until it
   try
   {
-    // sleep_for() returns false instead of throwing when the sleep was interrupted, e.g. by the
-    // shutdown of the context or a change of the time source
     if (!cm->get_clock()->sleep_for(rclcpp::Duration(state.period)))
     {
       RCLCPP_ERROR(
