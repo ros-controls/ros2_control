@@ -19,6 +19,7 @@ flags:
     paths:
       - controller_interface
       - controller_manager
+      - controller_manager_testing
       - hardware_interface
       - joint_limits
       - transmission_interface
