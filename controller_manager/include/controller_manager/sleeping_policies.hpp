@@ -17,6 +17,7 @@
 #include <chrono>
 #include <memory>
 
+#include "rclcpp/duration.hpp"
 #include "rclcpp/time.hpp"
 
 namespace controller_manager
@@ -39,6 +40,11 @@ struct ControlLoopState
   rclcpp::Time cycle_end_time;  //< The time when work was done in the current cycle.
 };
 }  // namespace controller_manager
+
+/// Time since state.previous_time, or state.period if the clock jumped backwards. Updates
+/// state.previous_time to now.
+rclcpp::Duration measure_period(
+  const rclcpp::Time & now, controller_manager::ControlLoopState & state);
 
 /// Sleep one period on the ROS clock. Returns false if interrupted.
 bool sleep_for_sim_time(

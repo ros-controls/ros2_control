@@ -273,3 +273,26 @@ TEST_F(SleepingPoliciesTest, sleep_for_sim_time_does_not_block_when_clock_jumped
   EXPECT_TRUE(sleep_result);
   EXPECT_LE(elapsed, state.period + 10ms);
 }
+
+TEST(MeasurePeriodTest, returns_elapsed_time_and_updates_previous_time)
+{
+  controller_manager::ControlLoopState state;
+  state.period = std::chrono::milliseconds(10);
+  state.previous_time = rclcpp::Time(1, 0, RCL_ROS_TIME);
+  const rclcpp::Time now(1, 12'000'000, RCL_ROS_TIME);
+
+  EXPECT_EQ(measure_period(now, state), rclcpp::Duration(12ms));
+  EXPECT_EQ(state.previous_time, now);
+}
+
+// After a backward clock jump (e.g. a simulation reset) previous_time lies in the "future"
+TEST(MeasurePeriodTest, returns_nominal_period_when_clock_jumped_backwards)
+{
+  controller_manager::ControlLoopState state;
+  state.period = std::chrono::milliseconds(10);
+  state.previous_time = rclcpp::Time(100, 0, RCL_ROS_TIME);
+  const rclcpp::Time now(1, 0, RCL_ROS_TIME);
+
+  EXPECT_EQ(measure_period(now, state), rclcpp::Duration(state.period));
+  EXPECT_EQ(state.previous_time, now);
+}

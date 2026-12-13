@@ -1093,8 +1093,8 @@ TEST_F(TestControllerClockJump, controller_never_receives_negative_period_after_
   ASSERT_EQ(
     controller_interface::return_type::OK,
     cm_->update(time_, rclcpp::Duration::from_seconds(0.01)));
-  EXPECT_GT(test_controller->update_period_.nanoseconds(), 0)
-    << "Controller received a negative period after a backward clock jump";
+  EXPECT_EQ(test_controller->update_period_, rclcpp::Duration::from_seconds(0.01))
+    << "Controller did not receive the nominal period after a backward clock jump";
 }
 
 class TestControllerUpdateRates

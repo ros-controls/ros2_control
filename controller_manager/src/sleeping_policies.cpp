@@ -23,6 +23,14 @@
 #include "controller_manager/controller_manager.hpp"
 #include "rclcpp/logging.hpp"
 
+rclcpp::Duration measure_period(
+  const rclcpp::Time & now, controller_manager::ControlLoopState & state)
+{
+  const auto measured_period = now - state.previous_time;
+  state.previous_time = now;
+  return measured_period.nanoseconds() < 0 ? rclcpp::Duration(state.period) : measured_period;
+}
+
 bool sleep_for_sim_time(
   std::shared_ptr<controller_manager::ControllerManager> cm,
   controller_manager::ControlLoopState & state)
