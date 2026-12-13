@@ -36,7 +36,9 @@
 #include "controller_manager_msgs/srv/unload_controller.hpp"
 #include "controller_manager_test_common.hpp"
 #include "gmock/gmock.h"
+#include "hardware_interface/introspection.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
+#include "pal_statistics/pal_statistics.hpp"
 #include "test_chainable_controller/test_chainable_controller.hpp"
 #include "test_controller/test_controller.hpp"
 
@@ -484,6 +486,50 @@ TEST_F(TestControllerManagerSrvs, load_controller_srv)
   EXPECT_EQ(
     lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED,
     cm_->get_loaded_controllers()[0].c->get_lifecycle_state().id());
+}
+
+namespace
+{
+/// Number of controller manager statistics entries whose name starts with \p prefix.
+size_t count_cm_statistics_with_prefix(const std::string & prefix)
+{
+  auto statistics_registry = pal_statistics::getRegistry(hardware_interface::CM_STATISTICS_KEY);
+  if (!statistics_registry)
+  {
+    ADD_FAILURE() << "No controller manager statistics registry";
+    return 0u;
+  }
+  const auto statistics_msg = statistics_registry->createMsg();
+  return static_cast<size_t>(std::count_if(
+    statistics_msg.statistics.begin(), statistics_msg.statistics.end(),
+    [&](const auto & statistic) { return statistic.name.rfind(prefix, 0) == 0; }));
+}
+}  // namespace
+
+TEST_F(TestControllerManagerSrvs, duplicate_load_does_not_duplicate_statistics)
+{
+  const std::string controller_name = test_controller::TEST_CONTROLLER_NAME;
+  cm_->set_parameter(
+    rclcpp::Parameter(controller_name + ".type", test_controller::TEST_CONTROLLER_CLASS_NAME));
+  ASSERT_NE(nullptr, cm_->load_controller(controller_name));
+  ASSERT_EQ(nullptr, cm_->load_controller(controller_name));
+
+  EXPECT_EQ(
+    1u, count_cm_statistics_with_prefix(controller_name + ".stats/periodicity/sample_count"));
+}
+
+TEST_F(TestControllerManagerSrvs, failed_load_does_not_register_statistics)
+{
+  const std::string controller_name = test_controller::TEST_CONTROLLER_NAME;
+  cm_->set_parameter(
+    rclcpp::Parameter(controller_name + ".type", test_controller::TEST_CONTROLLER_CLASS_NAME));
+  // A controller cannot be its own fallback, so loading fails after the plugin is created
+  cm_->set_parameter(
+    rclcpp::Parameter(
+      controller_name + ".fallback_controllers", std::vector<std::string>{controller_name}));
+  ASSERT_EQ(nullptr, cm_->load_controller(controller_name));
+
+  EXPECT_EQ(0u, count_cm_statistics_with_prefix(controller_name + ".stats/"));
 }
 
 TEST_F(TestControllerManagerSrvs, cleanup_controller_srv)
@@ -3299,3 +3345,86 @@ INSTANTIATE_TEST_SUITE_P(
     controller_interface::interface_configuration_type::INDIVIDUAL,
     controller_interface::interface_configuration_type::INDIVIDUAL_BEST_EFFORT,
     controller_interface::interface_configuration_type::REGEX));
+
+class TestControllersWithRegexInterfaces : public TestControllerManagerSrvs
+{
+protected:
+  controller_manager_msgs::msg::ControllerState configure_regex_controller(
+    const std::vector<std::string> & cmd_entries, const std::vector<std::string> & state_entries)
+  {
+    auto test_controller = std::make_shared<TestController>();
+    test_controller->set_command_interface_configuration(
+      {controller_interface::interface_configuration_type::REGEX, cmd_entries});
+    test_controller->set_state_interface_configuration(
+      {controller_interface::interface_configuration_type::REGEX, state_entries});
+    cm_->add_controller(
+      test_controller, test_controller::TEST_CONTROLLER_NAME,
+      test_controller::TEST_CONTROLLER_CLASS_NAME);
+    EXPECT_EQ(
+      controller_interface::return_type::OK,
+      cm_->configure_controller(test_controller::TEST_CONTROLLER_NAME));
+    return list_single_controller();
+  }
+
+  controller_manager_msgs::msg::ControllerState list_single_controller()
+  {
+    rclcpp::executors::SingleThreadedExecutor srv_executor;
+    auto srv_node = std::make_shared<rclcpp::Node>("srv_client");
+    srv_executor.add_node(srv_node);
+    auto client =
+      srv_node->create_client<ListControllers>("test_controller_manager/list_controllers");
+    auto result =
+      call_service_and_wait(*client, std::make_shared<ListControllers::Request>(), srv_executor);
+    EXPECT_EQ(1u, result->controller.size());
+    return result->controller.at(0);
+  }
+
+  controller_interface::return_type activate()
+  {
+    return cm_->switch_controller(
+      {test_controller::TEST_CONTROLLER_NAME}, {},
+      controller_manager_msgs::srv::SwitchController::Request::STRICT, true,
+      rclcpp::Duration(0, 0));
+  }
+};
+
+TEST_F(TestControllersWithRegexInterfaces, plain_names_and_patterns_can_be_mixed)
+{
+  const auto ctrl = configure_regex_controller(
+    {"joint1/position", "joint2/(velocity|max_acceleration)", "joint123/does_not_exist"},
+    {"joint1/position", "joint[23]/acceleration", "sensor1/velocity", "joint456/does_not_exist"});
+  EXPECT_THAT(
+    ctrl.required_command_interfaces,
+    UnorderedElementsAre("joint1/position", "joint2/velocity", "joint2/max_acceleration"));
+  EXPECT_THAT(
+    ctrl.required_state_interfaces,
+    UnorderedElementsAre(
+      "joint1/position", "joint2/acceleration", "joint3/acceleration", "sensor1/velocity"));
+
+  ASSERT_EQ(controller_interface::return_type::OK, activate());
+  const auto active_ctrl = list_single_controller();
+  EXPECT_EQ("active", active_ctrl.state);
+  EXPECT_THAT(
+    active_ctrl.claimed_interfaces,
+    UnorderedElementsAre("joint1/position", "joint2/velocity", "joint2/max_acceleration"));
+}
+
+TEST_F(TestControllersWithRegexInterfaces, interfaces_matched_by_several_entries_are_not_duplicated)
+{
+  const auto ctrl = configure_regex_controller(
+    {"joint1/position", "joint1/.*", "joint[12]/(position|velocity)"},
+    {"joint1/position", "joint1/(position|velocity)", "joint1/.*"});
+  EXPECT_THAT(
+    ctrl.required_command_interfaces,
+    UnorderedElementsAre("joint1/position", "joint1/max_velocity", "joint2/velocity"));
+  EXPECT_THAT(
+    ctrl.required_state_interfaces,
+    UnorderedElementsAre("joint1/position", "joint1/velocity", "joint1/some_unlisted_interface"));
+
+  ASSERT_EQ(controller_interface::return_type::OK, activate());
+  const auto active_ctrl = list_single_controller();
+  EXPECT_EQ("active", active_ctrl.state);
+  EXPECT_THAT(
+    active_ctrl.claimed_interfaces,
+    UnorderedElementsAre("joint1/position", "joint1/max_velocity", "joint2/velocity"));
+}
