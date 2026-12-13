@@ -120,7 +120,7 @@ def parse_args_advanced(args):
     global_parser.add_argument(
         "--unload-on-configure-failure",
         action=argparse.BooleanOptionalAction,
-        default=True,
+        default=False,
         help="Unload the controller if it fails to configure, so it can be spawned again with fixed parameters",
     )
     global_parser.add_argument("-h", "--help", action="store_true", help="Show help")
@@ -266,7 +266,7 @@ def parse_native_args(args):
         "--unload-on-configure-failure",
         help="Unload the controller if it fails to configure, so it can be spawned again with fixed parameters",
         action=argparse.BooleanOptionalAction,
-        default=True,
+        default=False,
         required=False,
     )
     parser.add_argument(
