@@ -305,7 +305,6 @@ void ControllerInterfaceBase::assign_interfaces(
 {
   command_interfaces_ = std::forward<decltype(command_interfaces)>(command_interfaces);
   state_interfaces_ = std::forward<decltype(state_interfaces)>(state_interfaces);
-  impl_->interfaces_assigned_.store(true, std::memory_order_release);
 }
 
 void ControllerInterfaceBase::set_interfaces_assigned(bool assigned)
@@ -313,14 +312,8 @@ void ControllerInterfaceBase::set_interfaces_assigned(bool assigned)
   impl_->interfaces_assigned_.store(assigned, std::memory_order_release);
 }
 
-bool ControllerInterfaceBase::has_assigned_interfaces() const
-{
-  return impl_->interfaces_assigned_.load(std::memory_order_acquire);
-}
-
 void ControllerInterfaceBase::release_interfaces()
 {
-  impl_->interfaces_assigned_.store(false, std::memory_order_release);
   command_interfaces_.clear();
   state_interfaces_.clear();
 }
@@ -456,9 +449,13 @@ void ControllerInterfaceBase::prepare_for_deactivation()
   this->wait_for_trigger_update_to_finish();
 }
 
-void ControllerInterfaceBase::reset_async_triggers()
+void ControllerInterfaceBase::resume_async_updates_if_assigned()
 {
-  impl_->skip_async_triggers_.store(false, std::memory_order_release);
+  // A controller can remain active after returning its loans. NONE is a valid assignment.
+  if (impl_->interfaces_assigned_.load(std::memory_order_acquire))
+  {
+    impl_->skip_async_triggers_.store(false, std::memory_order_release);
+  }
 }
 
 void ControllerInterfaceBase::stop_async_handler_thread()

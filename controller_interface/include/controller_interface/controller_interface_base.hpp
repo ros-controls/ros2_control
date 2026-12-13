@@ -40,6 +40,11 @@
 #include "rclcpp_lifecycle/node_interfaces/lifecycle_node_interface.hpp"
 #include "rclcpp_lifecycle/state.hpp"
 
+namespace controller_manager
+{
+class ControllerManager;
+}
+
 namespace controller_interface
 {
 using CallbackReturn = rclcpp_lifecycle::node_interfaces::LifecycleNodeInterface::CallbackReturn;
@@ -249,12 +254,6 @@ public:
 
   bool is_async() const;
 
-  /// Returns true if the controller currently holds assigned command or state interfaces.
-  bool has_assigned_interfaces() const;
-
-  /// Mark whether the controller holds assigned interfaces. Called by the controller manager.
-  void set_interfaces_assigned(bool assigned);
-
   const std::string & get_robot_description() const;
 
   /**
@@ -396,19 +395,6 @@ public:
    */
   void prepare_for_deactivation();
 
-  /**
-   * @brief Method to reset the async update trigger state after an aborted deactivation.
-   *
-   * This method is called by the controller manager when a pending controller switch fails
-   * after prepare_for_deactivation() was called, but the controller was not deactivated.
-   * It re-enables the async update cycles for controllers running in async mode.
-   *
-   * @note **The method is not real-time safe and shouldn't be called in the RT control loop.**
-   *
-   * If the controller is not running in async mode, the method will do nothing.
-   */
-  void reset_async_triggers();
-
   std::string get_name() const;
 
   /**
@@ -451,6 +437,12 @@ protected:
   std::vector<hardware_interface::LoanedStateInterface> state_interfaces_;
 
 private:
+  friend class controller_manager::ControllerManager;
+
+  // Only the manager observes assignments and releases made by all virtual overrides.
+  void set_interfaces_assigned(bool assigned);
+  void resume_async_updates_if_assigned();
+
   /**
    * @brief Method to stop the async handler thread. This method is called before the controller
    * cleanup, error and shutdown lifecycle transitions.
