@@ -316,6 +316,7 @@ public:
    * @brief Get the value of the handle.
    * @tparam T The type of the value to be retrieved.
    * @return The value of the handle if it accessed successfully, std::nullopt otherwise.
+   * @throws std::runtime_error if T is double and the handle is of another data type, e.g. bool.
    *
    * @note The method is thread-safe and non-blocking.
    * @note When different threads access the same handle at same instance, and if they are unable to
@@ -333,6 +334,7 @@ public:
    * @tparam T The type of the value to be retrieved.
    * @param lock The lock to access the value.
    * @return The value of the handle if it accessed successfully, std::nullopt otherwise.
+   * @throws std::runtime_error if T is double and the handle is of another data type, e.g. bool.
    *
    * @note The method is thread-safe and non-blocking.
    * @note When different threads access the same handle at same instance, and if they are unable to
@@ -354,22 +356,7 @@ public:
       {
         case HandleDataType::DOUBLE:
           return std::get<double>(value_);
-        case HandleDataType::BOOL:
-          // TODO(christophfroehlich): replace with RCLCPP_WARN_ONCE once
-          // https://github.com/ros2/rclcpp/issues/2587
-          // is fixed
-          if (!notified_)
-          {
-            RCLCPP_WARN(
-              rclcpp::get_logger(get_name()), "%s",
-              fmt::format(
-                FMT_COMPILE(
-                  "Casting bool to double for interface '{}'. Better use get_optional<bool>()."),
-                get_name())
-                .c_str());
-            notified_ = true;
-          }
-          return static_cast<double>(std::get<bool>(value_));
+        case HandleDataType::BOOL:     // fallthrough
         case HandleDataType::FLOAT32:  // fallthrough
         case HandleDataType::UINT8:    // fallthrough
         case HandleDataType::INT8:     // fallthrough
@@ -413,6 +400,7 @@ public:
    * @param wait_for_lock If true, the method will wait for the lock to be available, else it will
    * try to get the lock without blocking.
    * @return true if the value is retrieved successfully, false otherwise.
+   * @throws std::runtime_error if T is double and the handle is of another data type, e.g. bool.
    *
    * @note The method is thread-safe.
    * @note This method is real-time safe or non-blocking, only if wait_for_lock is set to false.
@@ -525,6 +513,7 @@ protected:
    * @param lock The lock to access the value.
    * @param value The variable to store the retrieved value.
    * @return true if the value is retrieved successfully, false otherwise.
+   * @throws std::runtime_error if T is double and the handle is of another data type, e.g. bool.
    * @note The method is thread-safe and non-blocking.
    * @note Ideal for the data types that are large in size to avoid copy during return.
    */
@@ -544,20 +533,7 @@ protected:
         case HandleDataType::DOUBLE:
           value = std::get<double>(value_);
           return true;
-        case HandleDataType::BOOL:
-          // TODO(christophfroehlich): replace with RCLCPP_WARN_ONCE once
-          // https://github.com/ros2/rclcpp/issues/2587
-          // is fixed
-          if (!notified_)
-          {
-            RCLCPP_WARN(
-              rclcpp::get_logger(get_name()),
-              "Casting bool to double for interface: %s. Better use get_optional<bool>().",
-              get_name().c_str());
-            notified_ = true;
-          }
-          value = static_cast<double>(std::get<bool>(value_));
-          return true;
+        case HandleDataType::BOOL:     // fallthrough
         case HandleDataType::FLOAT32:  // fallthrough
         case HandleDataType::UINT8:    // fallthrough
         case HandleDataType::INT8:     // fallthrough
@@ -624,12 +600,6 @@ protected:
   HandleDataType data_type_ = HandleDataType::DOUBLE;
   // END
   mutable std::shared_mutex handle_mutex_;
-
-private:
-  // TODO(christophfroehlich): remove once
-  // https://github.com/ros2/rclcpp/issues/2587
-  // is fixed
-  mutable bool notified_ = false;
 };
 
 class StateInterface : public Handle
