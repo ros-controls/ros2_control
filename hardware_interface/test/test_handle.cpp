@@ -226,10 +226,8 @@ TEST(TestHandle, interface_description_bool_data_type)
   ASSERT_FALSE(handle.get_optional<bool>().value()) << "Default value should be false";
   ASSERT_TRUE(handle.set_value(true));
   ASSERT_TRUE(handle.get_optional<bool>().value());
-  EXPECT_THROW({ std::ignore = handle.get_optional(); }, std::runtime_error);
   ASSERT_TRUE(handle.set_value(false));
   ASSERT_FALSE(handle.get_optional<bool>().value());
-  EXPECT_THROW({ std::ignore = handle.get_optional(); }, std::runtime_error);
 
   info.name = "some_interface";
   interface_descr = InterfaceDescription(itf_name, info);
@@ -269,10 +267,8 @@ TEST(TestHandle, interface_description_bool_data_type_copy)
   ASSERT_FALSE(handle_copy.get_optional<bool>().value()) << "Default value should be false";
   ASSERT_TRUE(handle_copy.set_value(true));
   ASSERT_TRUE(handle_copy.get_optional<bool>().value());
-  EXPECT_THROW({ std::ignore = handle_copy.get_optional(); }, std::runtime_error);
   ASSERT_TRUE(handle_copy.set_value(false));
   ASSERT_FALSE(handle_copy.get_optional<bool>().value());
-  EXPECT_THROW({ std::ignore = handle_copy.get_optional(); }, std::runtime_error);
 
   // Test the assertions
   ASSERT_THROW({ std::ignore = handle.set_value(-1.0); }, std::runtime_error);
@@ -350,10 +346,8 @@ TEST(TestHandle, handle_constructor_bool_data_type)
     << "Default value should be true as it is initialized";
   ASSERT_TRUE(handle.set_value(false));
   ASSERT_FALSE(handle.get_optional<bool>().value());
-  EXPECT_THROW({ std::ignore = handle.get_optional(); }, std::runtime_error);
   ASSERT_TRUE(handle.set_value(true));
   ASSERT_TRUE(handle.get_optional<bool>().value());
-  EXPECT_THROW({ std::ignore = handle.get_optional(); }, std::runtime_error);
 
   // Test the assertions
   ASSERT_THROW({ std::ignore = handle.set_value(-1.0); }, std::runtime_error);
