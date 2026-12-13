@@ -23,3 +23,9 @@ ctrl_with_state_interfaces:
     state_interfaces:
       - "joint1/position"
       - "joint2/position"
+
+# command_interfaces must be a string array; a plain string makes on_configure() fail
+ctrl_failing_configure:
+  ros__parameters:
+    type: "controller_manager/test_controller"
+    command_interfaces: "joint1/position"
