@@ -2,7 +2,7 @@
 <?xml-model href="http://download.ros.org/schema/package_format2.xsd" schematypens="http://www.w3.org/2001/XMLSchema"?>
 <package format="2">
   <name>controller_manager</name>
-  <version>6.13.0</version>
+  <version>6.14.0</version>
   <description>The main runnable entrypoint of ros2_control and home of controller management and resource management.</description>
   <maintainer email="bence.magyar.robotics@gmail.com">Bence Magyar</maintainer>
   <maintainer email="denis@stoglrobotics.de">Denis Štogl</maintainer>
@@ -23,7 +23,6 @@
   <depend>fmt</depend>
   <depend>generate_parameter_library</depend>
   <depend>hardware_interface</depend>
-  <depend>libstatistics_collector</depend>
   <depend>lifecycle_msgs</depend>
   <depend>pluginlib</depend>
   <depend>rcl</depend>
@@ -33,8 +32,10 @@
   <depend>realtime_tools</depend>
   <depend>std_msgs</depend>
 
+  <!-- only for the deprecated controller_manager.test_utils, becomes a test_depend once master
+       no longer releases into Lyrical -->
+  <exec_depend>controller_manager_testing</exec_depend>
   <exec_depend>launch_ros</exec_depend>
-  <exec_depend>launch_testing_ros</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>python3-filelock</exec_depend>
   <exec_depend>python3-yaml</exec_depend>
