@@ -292,8 +292,14 @@ public:
    * Wrapper function for templated node's declare_parameter() which checks if
    * parameter is already declared.
    * For use in all components that inherit from ControllerInterfaceBase
+   *
+   * \deprecated Declare the parameters with generate_parameter_library, or call
+   * get_node()->declare_parameter() directly.
    */
   template <typename ParameterT>
+  [[deprecated(
+    "Declare parameters with generate_parameter_library or get_node()->declare_parameter() "
+    "instead. This method will be removed in the future ROS 2 releases.")]]
   auto auto_declare(const std::string & name, const ParameterT & default_value)
   {
     if (!get_node()->has_parameter(name))
