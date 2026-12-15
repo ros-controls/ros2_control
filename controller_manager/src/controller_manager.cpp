@@ -801,14 +801,7 @@ void ControllerManager::initialize_parameters()
     lock_memory_ =
       this->get_parameter_or<bool>("lock_memory", realtime_tools::has_realtime_kernel());
     thread_priority_ = this->get_parameter_or<int>("thread_priority", 50);
-    control_loop_timing_config_ = {
-      .use_sim_time = use_sim_time_,
-      .manage_overruns = this->get_parameter_or<bool>("overruns.manage", true),
-      .expect_blocking_read_write =
-        this->get_parameter_or<bool>("hardware_synchronization.expect_blocking_read_write", false),
-      .minimum_cycle_time =
-        this->get_parameter_or<double>("hardware_synchronization.minimum_cycle_time", 0.0001),
-    };
+
     rclcpp::Parameter cpu_affinity_param;
     if (this->get_parameter("cpu_affinity", cpu_affinity_param))
     {
@@ -856,7 +849,14 @@ void ControllerManager::initialize_parameters()
 
 void ControllerManager::run_control_loop()
 {
-  const auto timing_config = control_loop_timing_config_;
+  const ControlLoopTimingConfig timing_config = {
+    .use_sim_time = use_sim_time_,
+    .manage_overruns = this->get_parameter_or<bool>("overruns.manage", true),
+    .expect_blocking_read_write =
+      this->get_parameter_or<bool>("hardware_synchronization.expect_blocking_read_write", false),
+    .minimum_cycle_time =
+      this->get_parameter_or<double>("hardware_synchronization.minimum_cycle_time", 0.0001),
+  };
   const auto thread_priority = thread_priority_;
   const auto cpus = cpu_affinity_;
 

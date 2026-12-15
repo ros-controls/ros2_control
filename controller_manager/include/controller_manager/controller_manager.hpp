@@ -708,7 +708,6 @@ private:
   };
 
   bool use_sim_time_;
-  ControlLoopTimingConfig control_loop_timing_config_;
   int thread_priority_;
   std::vector<int> cpu_affinity_;
   bool lock_memory_;
