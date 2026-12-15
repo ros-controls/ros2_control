@@ -657,7 +657,8 @@ private:
      * rt list
      */
     std::vector<ControllerSpec> & get_unused_list(
-      const std::lock_guard<controllers_lock_type> & guard);
+      const std::lock_guard<controllers_lock_type> & guard,
+      const rclcpp::Context::SharedPtr & context);
 
     /// get_updated_list Returns a const reference to the most updated list.
     /**
@@ -674,7 +675,9 @@ private:
      * \param[in] guard Guard needed to make sure the caller is the only one accessing the unused by
      * rt list
      */
-    void switch_updated_list(const std::lock_guard<controllers_lock_type> & guard);
+    void switch_updated_list(
+      const std::lock_guard<controllers_lock_type> & guard,
+      const rclcpp::Context::SharedPtr & context);
 
     /// A method to register a callback to be called when the list is switched
     /**
@@ -696,7 +699,8 @@ private:
     int get_other_list(int index) const;
 
     void wait_until_rt_not_using(
-      int index, std::chrono::microseconds sleep_delay = std::chrono::microseconds(200)) const;
+      int index, const rclcpp::Context::SharedPtr & context,
+      std::chrono::microseconds sleep_delay = std::chrono::microseconds(200)) const;
 
     std::vector<ControllerSpec> controllers_lists_[2];
     /// The index of the controller list with the most updated information
