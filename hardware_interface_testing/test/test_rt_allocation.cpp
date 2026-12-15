@@ -14,8 +14,10 @@
 
 #include <cstddef>
 #include <cstdlib>
+#include <limits>
 #include <memory>
 #include <new>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -73,6 +75,58 @@ std::string make_urdf(const std::size_t number_of_joints)
     </joint>
 )";
   }
+  urdf += "  </ros2_control>\n</robot>\n";
+  return urdf;
+}
+
+// Three joints with different state interfaces for the limiter isolation test below:
+// joint_name(0) reports position and velocity, joint_name(1) only velocity, and joint_name(2) only
+// position. The position state of joint_name(0) starts at its upper limit so that stale state from
+// its callback is visible in the following callbacks.
+std::string make_mixed_interface_urdf()
+{
+  std::string urdf = R"(<?xml version="1.0"?>
+<robot name="rt_allocation_test">
+  <link name="base_link"/>
+  <link name="link_0"/>
+  <link name="link_1"/>
+  <link name="link_2"/>
+)";
+  for (std::size_t i = 0; i < 3u; ++i)
+  {
+    const std::string parent_link = i == 0 ? "base_link" : "link_" + std::to_string(i - 1);
+    urdf += "  <joint name=\"" + joint_name(i) + "\" type=\"revolute\">\n";
+    urdf += "    <parent link=\"" + parent_link + "\"/>\n";
+    urdf += "    <child link=\"link_" + std::to_string(i) + "\"/>\n";
+    urdf += "    <limit lower=\"-1.0\" upper=\"1.0\" effort=\"10.0\" velocity=\"1.0\"/>\n";
+    urdf += "  </joint>\n";
+  }
+  urdf += "  <ros2_control name=\"" + std::string(kHardwareName) + "\" type=\"system\">\n";
+  urdf += R"(    <hardware>
+      <plugin>mock_components/GenericSystem</plugin>
+)";
+  urdf += "      <group>" + std::string(kGroupName) + "</group>\n";
+  urdf += "    </hardware>\n";
+  urdf += "    <joint name=\"" + joint_name(0) + "\">\n";
+  urdf += R"(      <command_interface name="position"/>
+      <state_interface name="position">
+        <param name="initial_value">1.0</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+    </joint>
+)";
+  urdf += "    <joint name=\"" + joint_name(1) + "\">\n";
+  urdf += R"(      <command_interface name="velocity"/>
+      <command_interface name="effort"/>
+      <state_interface name="velocity"/>
+    </joint>
+)";
+  urdf += "    <joint name=\"" + joint_name(2) + "\">\n";
+  urdf += R"(      <command_interface name="position"/>
+      <command_interface name="velocity"/>
+      <state_interface name="position"/>
+    </joint>
+)";
   urdf += "  </ros2_control>\n</robot>\n";
   return urdf;
 }
@@ -349,6 +403,95 @@ TEST_F(CommandLimiterBindingTest, set_value_with_bound_limiter_does_not_allocate
     << kJointCount
     << " long-named joints and the command limiter bound to the interfaces. The limiter callback "
     << "runs on the controller thread and must not touch the heap in steady state.";
+}
+
+/// The limiter callback reuses one thread_local JointInterfacesCommandLimiterData per thread. The
+/// joints below have different state interfaces, so stale values left in that scratch object by
+/// one callback would change the result of the next one.
+class CommandLimiterIsolationTest : public ::testing::Test
+{
+protected:
+  void SetUp() override
+  {
+    const std::string urdf = make_mixed_interface_urdf();
+    hardware_interface::ResourceManagerParams params;
+    params.robot_description = urdf;
+    params.clock = node_.get_clock();
+    params.logger = node_.get_logger();
+    params.update_rate = 100u;
+    params.activate_all = false;
+
+    resource_manager_ = std::make_unique<hardware_interface::ResourceManager>(params, false);
+    resource_manager_->import_joint_limiters(urdf);
+    ASSERT_TRUE(resource_manager_->load_and_initialize_components(params));
+
+    rclcpp_lifecycle::State active(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, "active");
+    ASSERT_EQ(
+      resource_manager_->set_component_state(kHardwareName, active),
+      hardware_interface::return_type::OK);
+
+    joint0_position_.emplace(
+      resource_manager_->claim_command_interface(joint_name(0) + "/position"));
+    joint1_velocity_.emplace(
+      resource_manager_->claim_command_interface(joint_name(1) + "/velocity"));
+    joint1_effort_.emplace(resource_manager_->claim_command_interface(joint_name(1) + "/effort"));
+    joint2_position_.emplace(
+      resource_manager_->claim_command_interface(joint_name(2) + "/position"));
+    joint2_velocity_.emplace(
+      resource_manager_->claim_command_interface(joint_name(2) + "/velocity"));
+  }
+
+  /// Set a command and return the value the bound limiter let through.
+  static double set_command(
+    hardware_interface::LoanedCommandInterface & interface, const double command)
+  {
+    EXPECT_TRUE(interface.set_value(command)) << interface.get_name();
+    const auto limited = interface.get_optional();
+    EXPECT_TRUE(limited.has_value()) << interface.get_name();
+    return limited.value_or(std::numeric_limits<double>::quiet_NaN());
+  }
+
+  rclcpp::Node node_{"command_limiter_isolation_test"};
+  std::unique_ptr<hardware_interface::ResourceManager> resource_manager_;
+  std::optional<hardware_interface::LoanedCommandInterface> joint0_position_;
+  std::optional<hardware_interface::LoanedCommandInterface> joint1_velocity_;
+  std::optional<hardware_interface::LoanedCommandInterface> joint1_effort_;
+  std::optional<hardware_interface::LoanedCommandInterface> joint2_position_;
+  std::optional<hardware_interface::LoanedCommandInterface> joint2_velocity_;
+};
+
+// If the per-call reset() is removed, update_joint_limiters_data() only overwrites the interfaces a
+// joint has, so actual.position == 1.0 left by joint_name(0) would stay in the scratch object when
+// joint_name(1), which has no position state interface, is commanded. data.command is likewise only
+// partially overwritten, so a stale position command would leak into the next interface callback.
+// This test interleaves position, velocity and effort commands across joints with different state
+// interfaces and asserts the limited values, which fail if either stale state or stale command
+// values survive the reset.
+TEST_F(CommandLimiterIsolationTest, interleaved_commands_do_not_leak_state_between_interfaces)
+{
+  // joint_name(0) reports position (initially at the upper limit, 1.0) and velocity. The velocity
+  // limit narrows the position range to [0.99, 1.0] around the actual position and the hard limit
+  // keeps the upper bound at 1.0, so commanding 5.0 clamps to 1.0 and leaves actual.position == 1.0
+  // in the scratch object.
+  EXPECT_DOUBLE_EQ(set_command(*joint0_position_, 5.0), 1.0);
+
+  // joint_name(1) has no position state interface. A stale actual.position == 1.0 would make
+  // compute_velocity_limits() clamp the velocity to (1.0 - 1.0) / dt == 0.0 instead of 1.0.
+  EXPECT_DOUBLE_EQ(set_command(*joint1_velocity_, 5.0), 1.0);
+
+  // The same stale actual.position would make compute_effort_limits() limit the effort to 0.0
+  // (actual.position >= max_position and actual.velocity >= 0.0) instead of 10.0.
+  EXPECT_DOUBLE_EQ(set_command(*joint1_effort_, 20.0), 10.0);
+
+  // joint_name(2) reports position only. Its velocity command clamps to 1.0, but if the position
+  // command from joint_name(0) leaked into this callback, joint_name(2)'s limiter would also
+  // process it and remember prev_command.position == 0.01.
+  EXPECT_DOUBLE_EQ(set_command(*joint2_velocity_, 5.0), 1.0);
+
+  // With a clean scratch object prev_command.position is unset, so the position limits are centered
+  // on the actual position 0.0: [0.0 - 1.0 * 0.01, 0.0 + 1.0 * 0.01], and 5.0 clamps to 0.01. With
+  // the leaked position command remembered above, it would clamp to 0.02 instead.
+  EXPECT_DOUBLE_EQ(set_command(*joint2_position_, 5.0), 0.01);
 }
 
 int main(int argc, char ** argv)

@@ -1112,10 +1112,13 @@ public:
             is_limited = false;
             // Reused across calls and thread_local: constructing this per call allocates once per
             // std::string member for names past the small string buffer, and this closure runs on
-            // the controller thread. Reset first, because update_joint_limiters_data() only fills
-            // in the interfaces that are present.
+            // the controller thread. reset() clears the optional values in place and keeps the
+            // string buffers, which set_joint_name() overwrites immediately below. Move-assigning
+            // a fresh temporary would release them on MSVC and allocate again on every call.
+            // Reset first, because update_joint_limiters_data() only fills in the interfaces that
+            // are present.
             static thread_local joint_limits::JointInterfacesCommandLimiterData data;
-            data = joint_limits::JointInterfacesCommandLimiterData();
+            data.reset();
             data.set_joint_name(joint_name);
             update_joint_limiters_data(data.joint_name, state_interface_map_, data.actual);
             if (interface_name == hardware_interface::HW_IF_POSITION)
