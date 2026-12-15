@@ -152,6 +152,13 @@ ChainableControllerInterface
   #. Replace every read of ``reference_interfaces_[i]`` with ``ref_itfs_[i]->get_optional()`` and every write with ``ref_itfs_[i]->set_value(...)``. Do the same for the member variables that backed the exported state interfaces. Check ``update_reference_from_subscribers()``, ``update_and_write_commands()``, ``on_set_chained_mode()``, ``on_activate()`` and ``on_deactivate()``, plus the controller's tests.
   #. Search the package for ``reference_interfaces_``, ``state_interfaces_values_``, ``on_export_state_interfaces()`` and ``on_export_reference_interfaces()`` in the controller sources; no matches should remain. Hardware components in the same package still use ``on_export_state_interfaces()``, so ignore matches there.
 
+ControllerInterfaceBase
+-----------------------
+
+* ``auto_declare()`` is deprecated (`#3782 <https://github.com/ros-controls/ros2_control/pull/3782>`__). Declare the controller's parameters with `generate_parameter_library <https://github.com/ros-tooling/generate_parameter_library>`__, or call ``get_node()->declare_parameter()`` directly. Unlike ``auto_declare()``, ``declare_parameter()`` throws if the parameter is already declared.
+* The deprecated ``thread_priority`` controller parameter is removed (`#3782 <https://github.com/ros-controls/ros2_control/pull/3782>`__). Set ``async_parameters.thread_priority`` instead.
+* ``type`` is now declared as a read-only ``string`` parameter on every controller node (`#3782 <https://github.com/ros-controls/ros2_control/pull/3782>`__). Controllers must not declare their own parameter named ``type``: ``declare_parameter("type", ...)`` throws, and a ``type`` parameter of another type in the controller's generate_parameter_library definition fails to read.
+
 controller_manager
 ******************
 
@@ -195,6 +202,52 @@ controller_manager
             "--remap",
             "/diffbot_base_controller/cmd_vel:=/cmd_vel",
         ],
+    )
+
+* ``controller_manager.test_utils`` is deprecated in favor of the new ``controller_manager_testing`` package (`#3819 <https://github.com/ros-controls/ros2_control/issues/3819>`__).
+  It still works, prints a ``FutureWarning`` and will be removed after Lyrical, together with ``controller_manager``'s runtime dependency on ``controller_manager_testing``.
+  From then on, ``controller_manager`` no longer installs ``launch_testing_ros``.
+  Packages whose tests use the helpers have to add
+
+  .. code-block:: xml
+
+    <test_depend>controller_manager_testing</test_depend>
+
+  to their ``package.xml`` and change
+
+  .. code-block:: python
+
+    from controller_manager.test_utils import check_controllers_running, check_node_running
+
+  to
+
+  .. code-block:: python
+
+    from controller_manager_testing.test_utils import check_controllers_running, check_node_running
+
+  Packages that import ``launch_testing_ros`` themselves, e.g., for ``WaitForTopics``, have to declare ``<test_depend>launch_testing_ros</test_depend>``.
+  If the ``list_controllers`` service cannot be reached, ``check_controllers_running`` from ``controller_manager_testing.test_utils`` raises a ``RuntimeError``,
+  as ``ServiceNotFoundError`` is defined in ``controller_manager``. ``controller_manager.test_utils`` still raises ``ServiceNotFoundError``.
+
+* The ``spawner`` now unloads a controller that fails to configure. (`#3899 <https://github.com/ros-controls/ros2_control/pull/3899>`__) To keep the previous behavior, where the
+  controller stays loaded in the ``unconfigured`` state, pass ``--no-unload-on-configure-failure``:
+
+  .. code-block:: python
+
+    spawner_node = Node(
+        package="controller_manager",
+        executable="spawner",
+        arguments=["diffbot_base_controller"],
+    )
+
+  to
+
+  .. code-block:: python
+
+    spawner_node = Node(
+        package="controller_manager",
+        executable="spawner",
+        arguments=["diffbot_base_controller", "--no-unload-on-configure-failure"],
     )
 
 hardware_interface
