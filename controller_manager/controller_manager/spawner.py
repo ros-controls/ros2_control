@@ -113,6 +113,12 @@ def parse_args_advanced(args):
         action="store_true",
         help="Deactivate the active controllers and unload them on SIGINT or SIGTERM",
     )
+    global_parser.add_argument(
+        "--unload-on-configure-failure",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        help="Unload the controller if it fails to configure, so it can be spawned again with fixed parameters",
+    )
     global_parser.add_argument("-h", "--help", action="store_true", help="Show help")
 
     # Per-controller parser
@@ -259,6 +265,13 @@ def parse_native_args(args):
         action="store_true",
     )
     parser.add_argument(
+        "--unload-on-configure-failure",
+        help="Unload the controller if it fails to configure, so it can be spawned again with fixed parameters",
+        action=argparse.BooleanOptionalAction,
+        default=True,
+        required=False,
+    )
+    parser.add_argument(
         "--controller-manager-timeout",
         help="Time to wait for the controller manager service to be available",
         required=False,
@@ -373,6 +386,7 @@ def main(args=None):
     switch_asap = global_args.switch_asap
     activate_as_group = global_args.activate_as_group
     unload_on_kill = global_args.unload_on_kill
+    unload_on_configure_failure = global_args.unload_on_configure_failure
     node = None
     lock = None
 
@@ -562,6 +576,22 @@ def main(args=None):
                         logger.error(
                             bcolors.FAIL + "Failed to configure controller" + bcolors.ENDC
                         )
+                        if unload_on_configure_failure:
+                            ret = unload_controller(
+                                node,
+                                controller_manager_name,
+                                controller_name,
+                                controller_manager_timeout,
+                                service_call_timeout,
+                            )
+                            if ret.ok:
+                                logger.info(f"Unloaded controller : {controller_name}")
+                            else:
+                                logger.error(
+                                    bcolors.FAIL
+                                    + f"Failed to unload controller : {controller_name}"
+                                    + bcolors.ENDC
+                                )
                         return 1
 
                 if not controller["inactive"]:
