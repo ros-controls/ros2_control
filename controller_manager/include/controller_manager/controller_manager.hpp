@@ -377,6 +377,11 @@ private:
   std::pair<std::string, std::string> split_command_interface(
     const std::string & command_interface);
 
+  /// Activate controllers, optionally bounded by the deadline of the current switch request.
+  void activate_controllers_with_deadline(
+    const std::vector<ControllerSpec> & rt_controller_list,
+    const std::vector<std::string> & controllers_to_activate, int strictness, bool deadline_bound);
+
   /// Initialize controller manager publishers, diagnostics, introspection, and shutdown handling.
   void init_controller_manager();
 

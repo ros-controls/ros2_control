@@ -2710,6 +2710,14 @@ void ControllerManager::activate_controllers(
   const std::vector<ControllerSpec> & rt_controller_list,
   const std::vector<std::string> & controllers_to_activate, int strictness)
 {
+  activate_controllers_with_deadline(
+    rt_controller_list, controllers_to_activate, strictness, /*deadline_bound=*/true);
+}
+
+void ControllerManager::activate_controllers_with_deadline(
+  const std::vector<ControllerSpec> & rt_controller_list,
+  const std::vector<std::string> & controllers_to_activate, int strictness, bool deadline_bound)
+{
   std::vector<std::string> failed_controllers_command_interfaces;
   bool is_successful = true;
   // Make all chainable interfaces available before activating controllers
@@ -2745,13 +2753,24 @@ void ControllerManager::activate_controllers(
         controller_name.c_str());
       continue;
     }
-    if (switch_params_.deadline_expired())
+    if (deadline_bound && switch_params_.deadline_expired())
     {
       RCLCPP_WARN(
         get_logger(),
         "Not activating controller '%s' anymore, the switch controller timeout expired.",
         controller_name.c_str());
       is_successful = false;
+      // A skipped controller never reaches the failure path below, so release what the switch
+      // prepared for it: its command interfaces for the command mode switch, and the exported
+      // interfaces of a chainable controller.
+      ros2_control::add_items(
+        failed_controllers_command_interfaces,
+        get_command_interfaces_names(found_it->c, resource_manager_));
+      if (found_it->c->is_chainable())
+      {
+        resource_manager_->make_controller_exported_state_interfaces_unavailable(controller_name);
+        resource_manager_->make_controller_reference_interfaces_unavailable(controller_name);
+      }
       continue;
     }
     auto controller = found_it->c;
@@ -3660,9 +3679,10 @@ controller_interface::return_type ControllerManager::update(
     deactivate_controllers(rt_controller_list, rt_buffer_.deactivate_controllers_list);
     if (!rt_buffer_.fallback_controllers_list.empty())
     {
-      activate_controllers(
+      activate_controllers_with_deadline(
         rt_controller_list, rt_buffer_.fallback_controllers_list,
-        controller_manager_msgs::srv::SwitchController::Request::STRICT);
+        controller_manager_msgs::srv::SwitchController::Request::STRICT,
+        /*deadline_bound=*/false);
     }
     // To publish the activity of the failing controllers and the fallback controllers
     publish_activity();

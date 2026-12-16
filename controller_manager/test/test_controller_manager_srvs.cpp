@@ -2699,7 +2699,6 @@ TEST_F(TestControllerManagerSrvs, switch_controller_timeout_does_not_undo_a_star
 {
   constexpr double kActivationSeconds = 0.5;
   const auto timeout = rclcpp::Duration::from_seconds(0.2);
-  const auto period = rclcpp::Duration::from_seconds(0.01);
   const std::string controller_name = "slow_single_controller";
 
   auto controller = std::make_shared<TestController>();
@@ -2711,19 +2710,16 @@ TEST_F(TestControllerManagerSrvs, switch_controller_timeout_does_not_undo_a_star
   controller->activation_processing_time = kActivationSeconds;
   cm_->add_controller(controller, controller_name, test_controller::TEST_CONTROLLER_CLASS_NAME);
   cm_->configure_controller(controller_name);
-  cm_->update(time_, period);
 
   // The deadline decides whether a controller is started, not what happens to one that is already
   // running: a callback cannot be interrupted from another thread, so an activation that started
   // before the deadline runs to completion and the switch reports what actually happened.
+  // The update/write cycles are driven by the fixture thread that SetUpSrvsCMExecutor() started:
+  // a second ControllerManagerRunner thread would call update() on the same manager concurrently.
   const auto start = std::chrono::steady_clock::now();
-  controller_interface::return_type result = controller_interface::return_type::ERROR;
-  {
-    ControllerManagerRunner<controller_manager::ControllerManager> cm_runner(this);
-    result = cm_->switch_controller(
-      {controller_name}, {}, controller_manager_msgs::srv::SwitchController::Request::STRICT, false,
-      timeout);
-  }
+  const auto result = cm_->switch_controller(
+    {controller_name}, {}, controller_manager_msgs::srv::SwitchController::Request::STRICT, false,
+    timeout);
   const auto elapsed =
     std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
 
@@ -2739,7 +2735,6 @@ TEST_F(TestControllerManagerSrvs, switch_controller_timeout_skips_remaining_cont
 {
   constexpr double kSlowActivationSeconds = 0.5;
   const auto timeout = rclcpp::Duration::from_seconds(0.2);
-  const auto period = rclcpp::Duration::from_seconds(0.01);
 
   const auto add_controller = [&](
                                 const std::string & name, const std::string & command_interface,
@@ -2754,7 +2749,6 @@ TEST_F(TestControllerManagerSrvs, switch_controller_timeout_skips_remaining_cont
     controller->activation_processing_time = activation_processing_time;
     cm_->add_controller(controller, name, test_controller::TEST_CONTROLLER_CLASS_NAME);
     cm_->configure_controller(name);
-    cm_->update(time_, period);
     return controller;
   };
 
@@ -2767,13 +2761,9 @@ TEST_F(TestControllerManagerSrvs, switch_controller_timeout_skips_remaining_cont
   const auto slow_controller = add_controller(slow_name, "joint1/position", kSlowActivationSeconds);
   const auto fast_controller = add_controller(fast_name, "joint2/velocity", 0.0);
 
-  controller_interface::return_type result = controller_interface::return_type::OK;
-  {
-    ControllerManagerRunner<controller_manager::ControllerManager> cm_runner(this);
-    result = cm_->switch_controller(
-      {slow_name, fast_name}, {}, controller_manager_msgs::srv::SwitchController::Request::STRICT,
-      false, timeout);
-  }
+  const auto result = cm_->switch_controller(
+    {slow_name, fast_name}, {}, controller_manager_msgs::srv::SwitchController::Request::STRICT,
+    false, timeout);
 
   EXPECT_EQ(controller_interface::return_type::ERROR, result);
   // Both must be back to INACTIVE: the slow one is rolled back, and the fast one was never
@@ -2788,14 +2778,11 @@ TEST_F(TestControllerManagerSrvs, switch_controller_timeout_skips_remaining_cont
 
   // The timed out switch must not leave the request or the interfaces behind: a generous timeout
   // activates both controllers, which would fail if anything from the previous switch stuck.
-  {
-    ControllerManagerRunner<controller_manager::ControllerManager> cm_runner(this);
-    EXPECT_EQ(
-      controller_interface::return_type::OK,
-      cm_->switch_controller(
-        {slow_name, fast_name}, {}, controller_manager_msgs::srv::SwitchController::Request::STRICT,
-        false, rclcpp::Duration::from_seconds(5.0)));
-  }
+  EXPECT_EQ(
+    controller_interface::return_type::OK,
+    cm_->switch_controller(
+      {slow_name, fast_name}, {}, controller_manager_msgs::srv::SwitchController::Request::STRICT,
+      false, rclcpp::Duration::from_seconds(5.0)));
   EXPECT_EQ(
     lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, slow_controller->get_lifecycle_state().id());
   EXPECT_EQ(
