@@ -27,6 +27,8 @@
 #include "gmock/gmock.h"
 #include "hardware_interface/handle.hpp"
 #include "hardware_interface/hardware_info.hpp"
+#include "hardware_interface/loaned_command_interface.hpp"
+#include "hardware_interface/loaned_state_interface.hpp"
 
 using hardware_interface::CommandInterface;
 using hardware_interface::InterfaceDescription;
@@ -877,6 +879,43 @@ TEST(TestHandle, set_limited_value_from_variant_applies_limiter)
   ASSERT_TRUE(handle.set_limited_value(handle.get_data_type().cast_from_double(20.0)));
   EXPECT_DOUBLE_EQ(handle.get_optional().value(), 10.0);
   EXPECT_TRUE(handle.is_limited());
+}
+
+TEST(TestHandle, get_optional_as_double)
+{
+  const auto make_handle = [](const std::string & data_type, const std::string & initial_value)
+  {
+    InterfaceInfo info;
+    info.name = "value";
+    info.data_type = data_type;
+    info.initial_value = initial_value;
+    return std::make_shared<StateInterface>(InterfaceDescription(JOINT_NAME, info));
+  };
+  EXPECT_EQ(make_handle("double", "1.5")->get_optional_as_double(), 1.5);
+  EXPECT_EQ(make_handle("float32", "1.5")->get_optional_as_double(), 1.5);
+  EXPECT_EQ(make_handle("bool", "true")->get_optional_as_double(), 1.0);
+  EXPECT_EQ(make_handle("uint8", "200")->get_optional_as_double(), 200.0);
+  EXPECT_EQ(make_handle("int32", "-7")->get_optional_as_double(), -7.0);
+  // same types as cast_to_double(): 64-bit integers are not castable
+  EXPECT_THROW(
+    std::ignore = make_handle("int64", "1")->get_optional_as_double(), std::runtime_error);
+
+  const auto handle = make_handle("uint8", "200");
+  {
+    std::unique_lock<std::shared_mutex> lock(handle->get_mutex());
+    EXPECT_FALSE(handle->get_optional_as_double().has_value());
+  }
+
+  hardware_interface::LoanedStateInterface loaned_state(handle, nullptr);
+  EXPECT_EQ(loaned_state.get_optional_as_double(), 200.0);
+
+  InterfaceInfo info;
+  info.name = "value";
+  info.data_type = "bool";
+  info.initial_value = "true";
+  hardware_interface::LoanedCommandInterface loaned_command(
+    std::make_shared<CommandInterface>(InterfaceDescription(JOINT_NAME, info)), nullptr);
+  EXPECT_EQ(loaned_command.get_optional_as_double(), 1.0);
 }
 
 // @note Once we add support for more data types, this function should be updated

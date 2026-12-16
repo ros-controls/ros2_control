@@ -329,6 +329,25 @@ public:
     return get_optional<T>(lock);
   }
   /**
+   * @brief Get the value of the handle converted to double, for any data type castable to double.
+   * @return The value of the handle as double if it accessed successfully, std::nullopt otherwise.
+   * @throws std::runtime_error if the data type is not castable to double, see
+   * is_castable_to_double().
+   *
+   * @note Unlike get_optional<double>(), this accepts every castable data type, e.g. bool or uint8.
+   * @note The method is thread-safe and non-blocking.
+   */
+  [[nodiscard]] std::optional<double> get_optional_as_double() const
+  {
+    std::shared_lock<std::shared_mutex> lock(handle_mutex_, std::try_to_lock);
+    if (!lock.owns_lock())
+    {
+      return std::nullopt;
+    }
+    return data_type_.cast_to_double(value_);
+  }
+
+  /**
    * @brief Get the value of the handle.
    * @tparam T The type of the value to be retrieved.
    * @param lock The lock to access the value.
