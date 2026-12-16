@@ -437,7 +437,9 @@ public:
 
   /**
    * @brief Set the value of the handle.
-   * @tparam T The type of the value to be set.
+   * @tparam T The type of the value to be set, or HANDLE_DATATYPE holding the handle's type,
+   * e.g. from HandleDataType::cast_from_double().
+   * @throws std::runtime_error if the type of the value does not match the handle's data type.
    * @param value The value to be set.
    * @param wait_for_lock If true, the method will wait for the lock to be available, else it will
    * try to get the lock without blocking.
@@ -463,7 +465,9 @@ public:
 
   /**
    * @brief Set the value of the handle.
-   * @tparam T The type of the value to be set.
+   * @tparam T The type of the value to be set, or HANDLE_DATATYPE holding the handle's type,
+   * e.g. from HandleDataType::cast_from_double().
+   * @throws std::runtime_error if the type of the value does not match the handle's data type.
    * @param value The value to be set.
    * @return true if the value is set successfully, false otherwise.
    *
@@ -481,7 +485,9 @@ public:
 
   /**
    * @brief Set the value of the handle.
-   * @tparam T The type of the value to be set.
+   * @tparam T The type of the value to be set, or HANDLE_DATATYPE holding the handle's type,
+   * e.g. from HandleDataType::cast_from_double().
+   * @throws std::runtime_error if the type of the value does not match the handle's data type.
    * @param lock The lock to set the value.
    * @param value The value to be set.
    * @return true if the value is set successfully, false otherwise.
@@ -498,7 +504,17 @@ public:
     {
       return false;
     }
-    if (!std::holds_alternative<T>(value_))
+    if constexpr (std::is_same_v<T, HANDLE_DATATYPE>)
+    {
+      if (value.index() != value_.index())
+      {
+        throw std::runtime_error(
+          fmt::format(
+            FMT_COMPILE("Invalid data type of the value for interface: {} expected: '{}'"),
+            get_name(), data_type_.to_string()));
+      }
+    }
+    else if (!std::holds_alternative<T>(value_))
     {
       throw std::runtime_error(
         fmt::format(
@@ -719,6 +735,15 @@ public:
       const double limited_value = on_set_command_limiter_(value, is_limited);
       is_command_limited_.store(is_limited, std::memory_order_relaxed);
       return set_value(limited_value);
+    }
+    else if constexpr (std::is_same_v<T, HANDLE_DATATYPE>)
+    {
+      // a double must not bypass the limiter by being wrapped in the variant
+      if (const auto * double_value = std::get_if<double>(&value))
+      {
+        return set_limited_value(*double_value);
+      }
+      return set_value(value);
     }
     else
     {

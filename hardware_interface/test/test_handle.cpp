@@ -847,6 +847,38 @@ TEST(TestHandle, cast_from_double)
   EXPECT_THROW(HandleDataType("string").cast_from_double(1.0), std::runtime_error);
 }
 
+TEST(TestHandle, set_value_from_variant)
+{
+  InterfaceInfo info;
+  info.name = "vacuum";
+  info.data_type = "bool";
+  info.initial_value = "false";
+  CommandInterface handle{InterfaceDescription(JOINT_NAME, info)};
+
+  ASSERT_TRUE(handle.set_value(handle.get_data_type().cast_from_double(1.0)));
+  EXPECT_TRUE(handle.get_optional<bool>().value());
+  EXPECT_THROW(
+    std::ignore = handle.set_value(hardware_interface::HANDLE_DATATYPE{1.0}), std::runtime_error);
+  EXPECT_TRUE(handle.get_optional<bool>().value());
+}
+
+TEST(TestHandle, set_limited_value_from_variant_applies_limiter)
+{
+  InterfaceInfo info;
+  info.name = "position";
+  CommandInterface handle{InterfaceDescription(JOINT_NAME, info)};
+  handle.set_on_set_command_limiter(
+    [](double value, bool & is_limited) -> double
+    {
+      is_limited = value > 10.0;
+      return is_limited ? 10.0 : value;
+    });
+
+  ASSERT_TRUE(handle.set_limited_value(handle.get_data_type().cast_from_double(20.0)));
+  EXPECT_DOUBLE_EQ(handle.get_optional().value(), 10.0);
+  EXPECT_TRUE(handle.is_limited());
+}
+
 // @note Once we add support for more data types, this function should be updated
 TEST(TestHandle, handle_invalid_args)
 {
