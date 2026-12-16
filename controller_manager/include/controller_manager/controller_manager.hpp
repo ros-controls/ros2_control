@@ -272,6 +272,14 @@ public:
    */
   unsigned int get_update_rate() const;
 
+  /// Run the real-time control loop on the calling thread.
+  /**
+   * Run the real-time control loop on the calling thread. The call blocks until the loop
+   * stops, including at ROS shutdown.
+   *
+   * Call this method from one thread only. Do not run `read()`, `update()`, or `write()` on
+   * this manager from another thread while this loop runs.
+   */
   void run_control_loop();
 
   /// Get the trigger clock of the controller manager.
