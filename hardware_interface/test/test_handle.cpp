@@ -817,6 +817,36 @@ TEST(TestHandle, handle_castable)
   }
 }
 
+TEST(TestHandle, cast_from_double)
+{
+  using hardware_interface::HANDLE_DATATYPE;
+  using hardware_interface::HandleDataType;
+  EXPECT_EQ(HandleDataType("double").cast_from_double(1.5), HANDLE_DATATYPE{1.5});
+  EXPECT_EQ(HandleDataType("float32").cast_from_double(1.5), HANDLE_DATATYPE{1.5f});
+  EXPECT_EQ(HandleDataType("bool").cast_from_double(0.0), HANDLE_DATATYPE{false});
+  EXPECT_EQ(HandleDataType("bool").cast_from_double(-2.0), HANDLE_DATATYPE{true});
+  EXPECT_EQ(HandleDataType("uint8").cast_from_double(200.0), HANDLE_DATATYPE{uint8_t{200}});
+  EXPECT_EQ(HandleDataType("int8").cast_from_double(-100.0), HANDLE_DATATYPE{int8_t{-100}});
+  EXPECT_EQ(HandleDataType("uint16").cast_from_double(60000.0), HANDLE_DATATYPE{uint16_t{60000}});
+  EXPECT_EQ(HandleDataType("int16").cast_from_double(-30000.0), HANDLE_DATATYPE{int16_t{-30000}});
+  EXPECT_EQ(
+    HandleDataType("uint32").cast_from_double(4000000000.0), HANDLE_DATATYPE{uint32_t{4000000000}});
+  EXPECT_EQ(
+    HandleDataType("int32").cast_from_double(-2000000000.0), HANDLE_DATATYPE{int32_t{-2000000000}});
+
+  // integers cannot hold NaN or values outside their range
+  EXPECT_THROW(HandleDataType("uint8").cast_from_double(256.0), std::range_error);
+  EXPECT_THROW(HandleDataType("uint16").cast_from_double(-1.0), std::range_error);
+  EXPECT_THROW(
+    HandleDataType("int32").cast_from_double(std::numeric_limits<double>::quiet_NaN()),
+    std::range_error);
+
+  // same types as cast_to_double(): 64-bit integers and unknown types are not supported
+  EXPECT_THROW(HandleDataType("uint64").cast_from_double(1.0), std::runtime_error);
+  EXPECT_THROW(HandleDataType("int64").cast_from_double(1.0), std::runtime_error);
+  EXPECT_THROW(HandleDataType("string").cast_from_double(1.0), std::runtime_error);
+}
+
 // @note Once we add support for more data types, this function should be updated
 TEST(TestHandle, handle_invalid_args)
 {

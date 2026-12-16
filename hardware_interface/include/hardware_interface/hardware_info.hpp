@@ -18,6 +18,7 @@
 #include <fmt/compile.h>
 
 #include <cstdint>
+#include <limits>
 #include <stdexcept>
 #include <string>
 #include <unordered_map>
@@ -331,20 +332,37 @@ public:
   }
 
   /**
-   * @brief Cast the given value from double.
-   * @param value The value to be casted (double).
-   * @return The casted value (std::variant).
+   * @brief Cast the given value from double to this data type, the inverse of cast_to_double().
+   * @param value The value to be casted.
+   * @return The casted value, holding the type of this HandleDataType. Pass it to
+   * Handle::set_value() to write a double into an interface of any castable type.
+   * @throw std::range_error if this is an integer type and value is NaN or out of its range.
    * @throw std::runtime_error if the HandleDataType cannot be casted from double.
    * @note Once we add support for more data types, this function should be updated
    */
-  std::variant<double, bool> cast_from_double(double value) const
+  HANDLE_DATATYPE cast_from_double(double value) const
   {
     switch (value_)
     {
       case DOUBLE:
         return value;
+      case FLOAT32:
+        return static_cast<float>(value);
       case BOOL:
-        return static_cast<bool>(value);
+        return value != 0.0;
+      case UINT8:
+        return cast_integer_from_double<uint8_t>(value);
+      case INT8:
+        return cast_integer_from_double<int8_t>(value);
+      case UINT16:
+        return cast_integer_from_double<uint16_t>(value);
+      case INT16:
+        return cast_integer_from_double<int16_t>(value);
+      case UINT32:
+        return cast_integer_from_double<uint32_t>(value);
+      case INT32:
+        return cast_integer_from_double<int32_t>(value);
+      // UINT64 and INT64 are not castable, see is_castable_to_double().
       default:
         throw std::runtime_error(
           fmt::format(FMT_COMPILE("Data type : '{}' cannot be casted from double."), to_string()));
@@ -354,6 +372,20 @@ public:
   HandleDataType from_string(const std::string & data_type) { return HandleDataType(data_type); }
 
 private:
+  template <typename T>
+  T cast_integer_from_double(double value) const
+  {
+    // casting NaN or an out-of-range double to an integer is undefined behavior
+    if (!(value >= static_cast<double>(std::numeric_limits<T>::lowest()) &&
+          value <= static_cast<double>(std::numeric_limits<T>::max())))
+    {
+      throw std::range_error(
+        fmt::format(
+          FMT_COMPILE("Value {} is out of range of data type '{}'."), value, to_string()));
+    }
+    return static_cast<T>(value);
+  }
+
   Value value_ = UNKNOWN;
 };
 
