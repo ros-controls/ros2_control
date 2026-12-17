@@ -51,6 +51,16 @@ struct JointControlInterfacesData
   std::optional<double> acceleration = std::nullopt;
   std::optional<double> jerk = std::nullopt;
 
+  /// Clear all values in place, but keep joint_name so its buffer can be reused.
+  void reset()
+  {
+    position = std::nullopt;
+    velocity = std::nullopt;
+    effort = std::nullopt;
+    acceleration = std::nullopt;
+    jerk = std::nullopt;
+  }
+
   bool has_data() const
   {
     return has_position() || has_velocity() || has_effort() || has_acceleration() || has_jerk();
@@ -110,6 +120,16 @@ struct JointInterfacesCommandLimiterData
   JointControlInterfacesData command;
   JointControlInterfacesData prev_command;
   JointControlInterfacesData limited;
+
+  /// Clear all values in place, but keep the string buffers so set_joint_name() can overwrite them
+  /// without reallocating.
+  void reset()
+  {
+    actual.reset();
+    command.reset();
+    prev_command.reset();
+    limited.reset();
+  }
 
   bool has_actual_data() const { return actual.has_data(); }
 
