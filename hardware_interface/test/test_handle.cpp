@@ -27,6 +27,8 @@
 #include "gmock/gmock.h"
 #include "hardware_interface/handle.hpp"
 #include "hardware_interface/hardware_info.hpp"
+#include "hardware_interface/loaned_command_interface.hpp"
+#include "hardware_interface/loaned_state_interface.hpp"
 
 using hardware_interface::CommandInterface;
 using hardware_interface::InterfaceDescription;
@@ -815,6 +817,105 @@ TEST(TestHandle, handle_castable)
     hardware_interface::HANDLE_DATATYPE value = std::monostate{};
     EXPECT_THROW(dt.cast_to_double(value), std::runtime_error);
   }
+}
+
+TEST(TestHandle, cast_from_double)
+{
+  using hardware_interface::HANDLE_DATATYPE;
+  using hardware_interface::HandleDataType;
+  EXPECT_EQ(HandleDataType("double").cast_from_double(1.5), HANDLE_DATATYPE{1.5});
+  EXPECT_EQ(HandleDataType("float32").cast_from_double(1.5), HANDLE_DATATYPE{1.5f});
+  EXPECT_EQ(HandleDataType("bool").cast_from_double(0.0), HANDLE_DATATYPE{false});
+  EXPECT_EQ(HandleDataType("bool").cast_from_double(-2.0), HANDLE_DATATYPE{true});
+  EXPECT_EQ(HandleDataType("uint8").cast_from_double(200.0), HANDLE_DATATYPE{uint8_t{200}});
+  EXPECT_EQ(HandleDataType("int8").cast_from_double(-100.0), HANDLE_DATATYPE{int8_t{-100}});
+  EXPECT_EQ(HandleDataType("uint16").cast_from_double(60000.0), HANDLE_DATATYPE{uint16_t{60000}});
+  EXPECT_EQ(HandleDataType("int16").cast_from_double(-30000.0), HANDLE_DATATYPE{int16_t{-30000}});
+  EXPECT_EQ(
+    HandleDataType("uint32").cast_from_double(4000000000.0), HANDLE_DATATYPE{uint32_t{4000000000}});
+  EXPECT_EQ(
+    HandleDataType("int32").cast_from_double(-2000000000.0), HANDLE_DATATYPE{int32_t{-2000000000}});
+
+  // integers cannot hold NaN or values outside their range
+  EXPECT_THROW(HandleDataType("uint8").cast_from_double(256.0), std::range_error);
+  EXPECT_THROW(HandleDataType("uint16").cast_from_double(-1.0), std::range_error);
+  EXPECT_THROW(
+    HandleDataType("int32").cast_from_double(std::numeric_limits<double>::quiet_NaN()),
+    std::range_error);
+
+  // same types as cast_to_double(): 64-bit integers and unknown types are not supported
+  EXPECT_THROW(HandleDataType("uint64").cast_from_double(1.0), std::runtime_error);
+  EXPECT_THROW(HandleDataType("int64").cast_from_double(1.0), std::runtime_error);
+  EXPECT_THROW(HandleDataType("string").cast_from_double(1.0), std::runtime_error);
+}
+
+TEST(TestHandle, set_value_from_variant)
+{
+  InterfaceInfo info;
+  info.name = "vacuum";
+  info.data_type = "bool";
+  info.initial_value = "false";
+  CommandInterface handle{InterfaceDescription(JOINT_NAME, info)};
+
+  ASSERT_TRUE(handle.set_value(handle.get_data_type().cast_from_double(1.0)));
+  EXPECT_TRUE(handle.get_optional<bool>().value());
+  EXPECT_THROW(
+    std::ignore = handle.set_value(hardware_interface::HANDLE_DATATYPE{1.0}), std::runtime_error);
+  EXPECT_TRUE(handle.get_optional<bool>().value());
+}
+
+TEST(TestHandle, set_limited_value_from_variant_applies_limiter)
+{
+  InterfaceInfo info;
+  info.name = "position";
+  CommandInterface handle{InterfaceDescription(JOINT_NAME, info)};
+  handle.set_on_set_command_limiter(
+    [](double value, bool & is_limited) -> double
+    {
+      is_limited = value > 10.0;
+      return is_limited ? 10.0 : value;
+    });
+
+  ASSERT_TRUE(handle.set_limited_value(handle.get_data_type().cast_from_double(20.0)));
+  EXPECT_DOUBLE_EQ(handle.get_optional().value(), 10.0);
+  EXPECT_TRUE(handle.is_limited());
+}
+
+TEST(TestHandle, get_optional_as_double)
+{
+  const auto make_handle = [](const std::string & data_type, const std::string & initial_value)
+  {
+    InterfaceInfo info;
+    info.name = "value";
+    info.data_type = data_type;
+    info.initial_value = initial_value;
+    return std::make_shared<StateInterface>(InterfaceDescription(JOINT_NAME, info));
+  };
+  EXPECT_EQ(make_handle("double", "1.5")->get_optional_as_double(), 1.5);
+  EXPECT_EQ(make_handle("float32", "1.5")->get_optional_as_double(), 1.5);
+  EXPECT_EQ(make_handle("bool", "true")->get_optional_as_double(), 1.0);
+  EXPECT_EQ(make_handle("uint8", "200")->get_optional_as_double(), 200.0);
+  EXPECT_EQ(make_handle("int32", "-7")->get_optional_as_double(), -7.0);
+  // same types as cast_to_double(): 64-bit integers are not castable
+  EXPECT_THROW(
+    std::ignore = make_handle("int64", "1")->get_optional_as_double(), std::runtime_error);
+
+  const auto handle = make_handle("uint8", "200");
+  {
+    std::unique_lock<std::shared_mutex> lock(handle->get_mutex());
+    EXPECT_FALSE(handle->get_optional_as_double().has_value());
+  }
+
+  hardware_interface::LoanedStateInterface loaned_state(handle, nullptr);
+  EXPECT_EQ(loaned_state.get_optional_as_double(), 200.0);
+
+  InterfaceInfo info;
+  info.name = "value";
+  info.data_type = "bool";
+  info.initial_value = "true";
+  hardware_interface::LoanedCommandInterface loaned_command(
+    std::make_shared<CommandInterface>(InterfaceDescription(JOINT_NAME, info)), nullptr);
+  EXPECT_EQ(loaned_command.get_optional_as_double(), 1.0);
 }
 
 // @note Once we add support for more data types, this function should be updated
