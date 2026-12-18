@@ -65,6 +65,9 @@ constexpr char CM_STATISTICS_TOPIC[] = "~/statistics";
 #define START_ROS2_CONTROL_INTROSPECTION_PUBLISHER_THREAD(registry_key) \
   START_PUBLISH_THREAD(registry_key);
 
+#define STOP_ROS2_CONTROL_INTROSPECTION_PUBLISHER_THREAD(registry_key) \
+  STOP_PUBLISHER_THREAD(registry_key);
+
 #define PUBLISH_ROS2_CONTROL_INTROSPECTION_DATA_ASYNC(registry_key) \
   PUBLISH_ASYNC_STATISTICS(registry_key);
 

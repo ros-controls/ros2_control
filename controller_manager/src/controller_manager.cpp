@@ -783,6 +783,10 @@ void ControllerManager::init_controller_manager()
         {
           RCLCPP_ERROR(get_logger(), "Failed shutting down hardware components.");
         }
+        // Join the introspection publisher threads while the context is still valid, otherwise
+        // they can call WallRate::sleep() on an invalid context once rcl_shutdown() runs.
+        STOP_ROS2_CONTROL_INTROSPECTION_PUBLISHER_THREAD(hardware_interface::DEFAULT_REGISTRY_KEY);
+        STOP_ROS2_CONTROL_INTROSPECTION_PUBLISHER_THREAD(hardware_interface::CM_STATISTICS_KEY);
         RCLCPP_INFO(get_logger(), "Shutting down the controller manager.");
       }));
 
