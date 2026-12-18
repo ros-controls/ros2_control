@@ -66,6 +66,14 @@ class ParamListener;
 struct Params;
 using ControllersListIterator = std::vector<controller_manager::ControllerSpec>::const_iterator;
 
+struct ControlLoopTimingConfig
+{
+  bool use_sim_time{false};
+  bool manage_overruns{true};
+  bool expect_blocking_read_write{false};
+  double minimum_cycle_time{0.0001};
+};
+
 rclcpp::NodeOptions get_cm_node_options();
 
 class ControllerManager : public rclcpp::Node
@@ -263,6 +271,16 @@ public:
    * \returns update rate of the controller manager.
    */
   unsigned int get_update_rate() const;
+
+  /// Run the real-time control loop on the calling thread.
+  /**
+   * Run the real-time control loop on the calling thread. The call blocks until the loop
+   * stops, including at ROS shutdown.
+   *
+   * Call this method from one thread only. Do not run `read()`, `update()`, or `write()` on
+   * this manager from another thread while this loop runs.
+   */
+  void run_control_loop();
 
   /// Get the trigger clock of the controller manager.
   /**
@@ -647,7 +665,8 @@ private:
      * rt list
      */
     std::vector<ControllerSpec> & get_unused_list(
-      const std::lock_guard<controllers_lock_type> & guard);
+      const std::lock_guard<controllers_lock_type> & guard,
+      const rclcpp::Context::SharedPtr & context);
 
     /// get_updated_list Returns a const reference to the most updated list.
     /**
@@ -664,7 +683,9 @@ private:
      * \param[in] guard Guard needed to make sure the caller is the only one accessing the unused by
      * rt list
      */
-    void switch_updated_list(const std::lock_guard<controllers_lock_type> & guard);
+    void switch_updated_list(
+      const std::lock_guard<controllers_lock_type> & guard,
+      const rclcpp::Context::SharedPtr & context);
 
     /// A method to register a callback to be called when the list is switched
     /**
@@ -686,7 +707,8 @@ private:
     int get_other_list(int index) const;
 
     void wait_until_rt_not_using(
-      int index, std::chrono::microseconds sleep_delay = std::chrono::microseconds(200)) const;
+      int index, const rclcpp::Context::SharedPtr & context,
+      std::chrono::microseconds sleep_delay = std::chrono::microseconds(200)) const;
 
     std::vector<ControllerSpec> controllers_lists_[2];
     /// The index of the controller list with the most updated information
@@ -698,6 +720,9 @@ private:
   };
 
   bool use_sim_time_;
+  int thread_priority_;
+  std::vector<int> cpu_affinity_;
+  bool lock_memory_;
   rclcpp::Clock::SharedPtr trigger_clock_ = nullptr;
   std::unique_ptr<rclcpp::PreShutdownCallbackHandle> preshutdown_cb_handle_{nullptr};
   RTControllerListWrapper rt_controllers_wrapper_;
