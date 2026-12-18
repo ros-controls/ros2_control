@@ -423,6 +423,8 @@ private:
    */
   void clear_requests();
 
+  void manage_switch_impl(std::vector<std::string> & activate_request);
+
   /**
    * Perform hardware command mode change for the given list of controllers to activate and
    * deactivate.

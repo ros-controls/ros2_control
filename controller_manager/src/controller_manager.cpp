@@ -2431,6 +2431,7 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
   }
   switch_params_.ready_to_switch.store(false, std::memory_order_release);
   switch_params_.do_switch = true;
+  std::vector<std::string> non_rt_activate_request;
   // wait until switch is finished
   if (switch_params_.activate_asap)
   {
@@ -2466,8 +2467,9 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
       std::this_thread::yield();
     }
     RCLCPP_INFO(get_logger(), "Requested controller switch from non-realtime loop");
-    // This should work as the realtime thread operation is read-only operation
-    manage_switch();
+    // The update loop still reads the original request in skip_cycle().
+    non_rt_activate_request = switch_params_.activate_request;
+    manage_switch_impl(non_rt_activate_request);
   }
 
   // copy the controllers spec from the used to the unused list
@@ -2476,8 +2478,8 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
 
   // update the claimed interface controller info
   auto switch_result = evaluate_switch_result(
-    resource_manager_, switch_params_.activate_request, switch_params_.deactivate_request,
-    strictness, get_logger(), to, message);
+    resource_manager_, activate_asap ? switch_params_.activate_request : non_rt_activate_request,
+    switch_params_.deactivate_request, strictness, get_logger(), to, message);
 
   // switch lists
   rt_controllers_wrapper_.switch_updated_list(guard);
@@ -3377,7 +3379,9 @@ void ControllerManager::read(const rclcpp::Time & time, const rclcpp::Duration &
       .count();
 }
 
-void ControllerManager::manage_switch()
+void ControllerManager::manage_switch() { manage_switch_impl(switch_params_.activate_request); }
+
+void ControllerManager::manage_switch_impl(std::vector<std::string> & activate_request)
 {
   std::unique_lock<std::mutex> guard(switch_params_.mutex, std::try_to_lock);
   if (!guard.owns_lock())
@@ -3406,6 +3410,22 @@ void ControllerManager::manage_switch()
 
   const auto deact_start_time = std::chrono::steady_clock::now();
   deactivate_controllers(rt_controller_list, switch_params_.deactivate_request);
+  // Otherwise the final ACTIVE state would mask a failed restart in evaluate_switch_result().
+  for (const auto & name : switch_params_.deactivate_request)
+  {
+    if (!ros2_control::has_item(activate_request, name))
+    {
+      continue;
+    }
+    const auto controller = std::find_if(
+      rt_controller_list.begin(), rt_controller_list.end(),
+      [&name](const ControllerSpec & spec) { return spec.info.name == name; });
+    if (controller != rt_controller_list.end() && is_controller_active(controller->c))
+    {
+      const auto end = std::remove(activate_request.begin(), activate_request.end(), name);
+      activate_request.erase(end, activate_request.end());
+    }
+  }
   execution_time_.deactivation_time =
     std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - deact_start_time)
       .count();
@@ -3423,8 +3443,7 @@ void ControllerManager::manage_switch()
 
   // activate controllers once the switch is fully complete
   const auto act_start_time = std::chrono::steady_clock::now();
-  activate_controllers(
-    rt_controller_list, switch_params_.activate_request, switch_params_.strictness);
+  activate_controllers(rt_controller_list, activate_request, switch_params_.strictness);
   execution_time_.activation_time =
     std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - act_start_time)
       .count();
