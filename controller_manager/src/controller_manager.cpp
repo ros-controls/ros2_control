@@ -2596,7 +2596,8 @@ controller_interface::ControllerInterfaceBaseSharedPtr ControllerManager::add_co
 
 void ControllerManager::deactivate_controllers(
   const std::vector<ControllerSpec> & rt_controller_list,
-  const std::vector<std::string> & controllers_to_deactivate)
+  const std::vector<std::string> & controllers_to_deactivate,
+  const std::vector<std::string> & controllers_to_restart)
 {
   // deactivate controllers
   for (const auto & controller_name : controllers_to_deactivate)
@@ -2623,7 +2624,9 @@ void ControllerManager::deactivate_controllers(
           RCLCPP_ERROR(
             get_logger(), "After deactivating, controller '%s' is in state '%s', expected Inactive",
             controller_name.c_str(), new_state.label().c_str());
-          if (new_state.id() == lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
+          if (
+            new_state.id() == lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE &&
+            ros2_control::has_item(controllers_to_restart, controller_name))
           {
             controller->cancel_deactivation();
             continue;
@@ -3414,7 +3417,7 @@ void ControllerManager::manage_switch_impl(std::vector<std::string> & activate_r
     rt_controllers_wrapper_.update_and_get_used_by_rt_list();
 
   const auto deact_start_time = std::chrono::steady_clock::now();
-  deactivate_controllers(rt_controller_list, switch_params_.deactivate_request);
+  deactivate_controllers(rt_controller_list, switch_params_.deactivate_request, activate_request);
   // Otherwise the final ACTIVE state would mask a failed restart in evaluate_switch_result().
   for (const auto & name : switch_params_.deactivate_request)
   {

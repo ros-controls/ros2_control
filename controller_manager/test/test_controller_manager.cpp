@@ -416,6 +416,27 @@ TEST_P(TestControllerManagerWithStrictness, restart_reports_failed_deactivation)
   }
 }
 
+TEST_P(TestControllerManagerWithStrictness, failed_deactivation_without_restart_releases_interfaces)
+{
+  using controller_interface::return_type;
+  const auto strictness = GetParam().strictness;
+  const std::string name = test_controller::TEST_CONTROLLER_NAME;
+  auto controller = std::make_shared<test_controller::TestController>();
+  cm_->add_controller(controller, name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+  controller->set_state_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL, {"joint1/position"}});
+
+  ControllerManagerRunner cm_runner(this);
+  ASSERT_EQ(return_type::OK, cm_->configure_controller(name));
+  ASSERT_EQ(return_type::OK, cm_->switch_controller({name}, {}, strictness, true));
+  ASSERT_EQ(1u, controller->get_state_interface_data().size());
+
+  controller->fail_on_deactivate = true;
+  EXPECT_EQ(return_type::ERROR, cm_->switch_controller({}, {name}, strictness, true));
+  EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, controller->get_lifecycle_id());
+  EXPECT_TRUE(controller->get_state_interface_data().empty());
+}
+
 TEST_P(TestControllerManagerWithStrictness, async_updates_resume_after_failed_deactivation)
 {
   using controller_interface::return_type;
