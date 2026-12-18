@@ -2618,6 +2618,17 @@ void ControllerManager::deactivate_controllers(
       try
       {
         const auto new_state = controller->get_node()->deactivate();
+        if (new_state.id() != lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE)
+        {
+          RCLCPP_ERROR(
+            get_logger(), "After deactivating, controller '%s' is in state '%s', expected Inactive",
+            controller_name.c_str(), new_state.label().c_str());
+          if (new_state.id() == lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
+          {
+            controller->cancel_deactivation();
+            continue;
+          }
+        }
         controller->release_interfaces();
 
         // if it is a chainable controller, make the reference interfaces unavailable on
@@ -2627,12 +2638,6 @@ void ControllerManager::deactivate_controllers(
           controller->set_chained_mode(false);
           resource_manager_->make_controller_exported_state_interfaces_unavailable(controller_name);
           resource_manager_->make_controller_reference_interfaces_unavailable(controller_name);
-        }
-        if (new_state.id() != lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE)
-        {
-          RCLCPP_ERROR(
-            get_logger(), "After deactivating, controller '%s' is in state '%s', expected Inactive",
-            controller_name.c_str(), new_state.label().c_str());
         }
       }
       catch (const std::exception & e)
