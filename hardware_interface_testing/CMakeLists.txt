@@ -69,9 +69,9 @@ if(BUILD_TESTING)
                         rclcpp::rclcpp
                         rclcpp_lifecycle::rclcpp_lifecycle
                         ros2_control_test_assets::ros2_control_test_assets
-                        ${lifecycle_msgs_TARGETS})
+                        ${lifecycle_msgs_TARGETS}
+                        )
 
 endif()
 
-ament_export_dependencies(${THIS_PACKAGE_INCLUDE_DEPENDS})
 ament_package()
