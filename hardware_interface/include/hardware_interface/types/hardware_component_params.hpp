@@ -62,6 +62,12 @@ struct HardwareComponentParams
    * to the ControllerManager's executor.
    */
   rclcpp::Executor::WeakPtr executor;
+
+  /**
+   * @brief If true, the async thread may use CPU cores that are not reserved for real-time work.
+   * See realtime_tools::check_realtime_cpu_affinity().
+   */
+  bool allow_non_realtime_cores = false;
 };
 
 }  // namespace hardware_interface

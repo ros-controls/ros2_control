@@ -899,6 +899,7 @@ void ControllerManager::init_resource_manager(const std::string & robot_descript
   params.return_failed_hardware_names_on_return_deactivate_write_cycle_ =
     params_->defaults.deactivate_controllers_on_hardware_self_deactivate;
   params.handle_exceptions = params_->handle_exceptions;
+  params.allow_non_realtime_cores = params_->allow_non_realtime_cores;
   params.hardware_components_statistics_window_duration =
     params_->diagnostics.hardware_components.window_duration;
   if (resource_manager_ == nullptr)
@@ -2528,6 +2529,7 @@ controller_interface::ControllerInterfaceBaseSharedPtr ControllerManager::add_co
     controller_params.node_options = controller_node_options;
     controller_params.hard_joint_limits = resource_manager_->get_hard_joint_limits();
     controller_params.soft_joint_limits = resource_manager_->get_soft_joint_limits();
+    controller_params.allow_non_realtime_cores = params_->allow_non_realtime_cores;
     if (controller.c->init(controller_params) == controller_interface::return_type::ERROR)
     {
       to.clear();
