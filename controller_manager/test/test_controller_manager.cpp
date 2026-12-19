@@ -72,6 +72,48 @@ class TestControllerManagerWithStrictness
   public testing::WithParamInterface<Strictness>
 {
 public:
+  unsigned int run_async_cycles(test_controller::TestController & controller)
+  {
+    controller.wait_for_trigger_update_to_finish();
+    const auto before = controller.async_update_count.load();
+    for (int i = 0; i < 3; ++i)
+    {
+      EXPECT_EQ(controller_interface::return_type::OK, cm_->update(time_, PERIOD));
+      controller.wait_for_trigger_update_to_finish();
+    }
+    return controller.async_update_count.load() - before;
+  }
+
+  void start_async_controller(const std::shared_ptr<test_controller::TestController> & controller)
+  {
+    const auto name = test_controller::TEST_CONTROLLER_NAME;
+    cm_->add_controller(controller, name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+    controller->get_node()->set_parameter({"is_async", true});
+    {
+      ControllerManagerRunner cm_runner(this);
+      ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(name));
+    }
+    ASSERT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, controller->get_lifecycle_state().id());
+    switch_test_controllers({name}, {}, STRICT);
+    ASSERT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, controller->get_lifecycle_state().id());
+    ASSERT_GT(run_async_cycles(*controller), 0u);
+  }
+
+  void expect_stop_timeout(const test_controller::TestController & controller, bool activate_asap)
+  {
+    // No update loop is running, so the switch must time out before deactivation.
+    std::string message;
+    const auto result = cm_->switch_controller_cb(
+      {}, {test_controller::TEST_CONTROLLER_NAME}, GetParam().strictness, activate_asap,
+      rclcpp::Duration::from_seconds(0.1), message);
+    ASSERT_EQ(controller_interface::return_type::ERROR, result);
+    ASSERT_THAT(message, testing::HasSubstr("timed out"));
+    ASSERT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, controller.get_lifecycle_state().id());
+  }
+
   void get_cm_status_message(
     const std::string & topic, controller_manager_msgs::msg::ControllerManagerActivity & cm_msg)
   {
@@ -818,6 +860,47 @@ TEST_P(TestControllerManagerWithStrictness, async_controller_lifecycle_at_cm_rat
     lifecycle_msgs::msg::State::PRIMARY_STATE_FINALIZED,
     test_controller->get_lifecycle_state().id());
   EXPECT_EQ(1, test_controller.use_count());
+}
+
+TEST_P(TestControllerManagerWithStrictness, async_controller_stays_paused_after_interface_release)
+{
+  struct Controller : test_controller::TestController
+  {
+    controller_interface::CallbackReturn on_deactivate(const rclcpp_lifecycle::State &) override
+    {
+      return controller_interface::CallbackReturn::FAILURE;
+    }
+
+    void release_interfaces() override
+    {
+      command_interfaces_.clear();
+      state_interfaces_.clear();
+    }
+
+    size_t command_count() const { return command_interfaces_.size(); }
+  };
+
+  auto controller = std::make_shared<Controller>();
+  controller->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     ros2_control_test_assets::TEST_ACTUATOR_HARDWARE_COMMAND_INTERFACES});
+  ASSERT_NO_FATAL_FAILURE(start_async_controller(controller));
+  ASSERT_GT(controller->command_count(), 0u);
+
+  switch_test_controllers(
+    {}, {test_controller::TEST_CONTROLLER_NAME}, STRICT, std::future_status::timeout,
+    controller_interface::return_type::ERROR);
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, controller->get_lifecycle_state().id());
+  ASSERT_EQ(controller->command_count(), 0u);
+  ASSERT_EQ(run_async_cycles(*controller), 0u);
+
+  for (const bool activate_asap : {false, true})
+  {
+    SCOPED_TRACE(testing::Message() << "activate_asap=" << activate_asap);
+    ASSERT_NO_FATAL_FAILURE(expect_stop_timeout(*controller, activate_asap));
+    EXPECT_EQ(run_async_cycles(*controller), 0u);
+  }
 }
 
 TEST_P(TestControllerManagerWithStrictness, per_controller_update_rate)
