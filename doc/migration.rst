@@ -369,4 +369,13 @@ hardware_interface
 
 * ``set_value<T>()`` on a handle now throws a ``std::runtime_error`` if ``T`` does not match the handle's data type, including ``double`` (`#3610 <https://github.com/ros-controls/ros2_control/pull/3610>`__). This error is raised at runtime, not at compile time: ``set_value(0)`` on a double interface throws because ``0`` is an ``int``; use ``set_value(0.0)``. The same applies to ``set_state`` and ``set_command`` of hardware components.
 
+* ``get_optional<double>()`` and ``get_value(double &)`` on a ``bool`` interface now throw a ``std::runtime_error`` instead of casting the value to ``double`` (`#3907 <https://github.com/ros-controls/ros2_control/pull/3907>`__). The same applies to ``get_state<double>`` and ``get_command<double>`` of hardware components. Read the value as ``bool``:
+
+  .. code-block:: cpp
+
+    // before
+    const double collision = state_interface.get_optional().value();
+    // after
+    const bool collision = state_interface.get_optional<bool>().value();
+
 * ``HANDLE_DATATYPE`` has two new alternatives, ``uint64_t`` and ``int64_t``, appended after the existing ones (`#3806 <https://github.com/ros-controls/ros2_control/issues/3806>`__). This changes the ABI of every type and function that uses it, so hardware components and controllers have to be rebuilt against the new version. Code that visits the variant with an overload for each alternative needs overloads for the two new types.
