@@ -791,3 +791,6 @@ Hardware and Controller Errors
 
 If the hardware during it's ``read`` or ``write`` method returns ``return_type::ERROR``, the controller manager will stop all controllers that are using the hardware's command and state interfaces.
 Likewise, if a controller returns ``return_type::ERROR`` from its ``update`` method, the controller manager will deactivate the respective controller (or) the entire controller chain it is part of, then the controller manager will try to start any available fallback controllers.
+
+If a controller refuses to deactivate (its ``on_deactivate`` returns ``FAILURE``), on a switch or after an error, it stays ``active`` but its interfaces are released.
+The controller manager then no longer updates it until it is deactivated successfully and activated again.

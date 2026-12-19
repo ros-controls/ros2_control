@@ -45,6 +45,7 @@ struct ControllerInterfaceBase::ControllerInterfaceBaseImpl
   std::shared_ptr<controller_interface_base::ParamListener> param_listener_;
   controller_interface::ControllerInterfaceParams ctrl_itf_params_;
   std::atomic_bool skip_async_triggers_ = false;
+  std::atomic_bool updates_suspended_ = false;
   ControllerUpdateStats trigger_stats_;
   mutable std::atomic<uint8_t> lifecycle_id_ = lifecycle_msgs::msg::State::PRIMARY_STATE_UNKNOWN;
 };
@@ -161,6 +162,7 @@ return_type ControllerInterfaceBase::init(
     [this](const rclcpp_lifecycle::State & previous_state) -> CallbackReturn
     {
       impl_->skip_async_triggers_.store(false, std::memory_order_release);
+      impl_->updates_suspended_.store(false, std::memory_order_release);
       enable_introspection(true);
       if (is_async() && impl_->async_handler_ && impl_->async_handler_->is_running())
       {
@@ -344,6 +346,13 @@ ControllerUpdateStatus ControllerInterfaceBase::trigger_update(
 {
   ControllerUpdateStatus status;
   impl_->trigger_stats_.total_triggers++;
+  if (impl_->updates_suspended_.load(std::memory_order_acquire))
+  {
+    // The controller refused to deactivate, but its interfaces are released
+    status.successful = false;
+    status.result = return_type::OK;
+    return status;
+  }
   if (is_async())
   {
     if (impl_->skip_async_triggers_.load())
@@ -441,6 +450,16 @@ void ControllerInterfaceBase::prepare_for_deactivation()
 {
   impl_->skip_async_triggers_.store(true, std::memory_order_release);
   this->wait_for_trigger_update_to_finish();
+}
+
+void ControllerInterfaceBase::cancel_deactivation()
+{
+  impl_->skip_async_triggers_.store(false, std::memory_order_release);
+}
+
+void ControllerInterfaceBase::suspend_updates_until_reactivation()
+{
+  impl_->updates_suspended_.store(true, std::memory_order_release);
 }
 
 void ControllerInterfaceBase::stop_async_handler_thread()
