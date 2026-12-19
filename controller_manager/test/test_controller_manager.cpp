@@ -29,6 +29,7 @@
 #include "gmock/gmock.h"
 #include "lifecycle_msgs/msg/state.hpp"
 #include "rclcpp/executor.hpp"
+#include "ros2_control_test_assets/test_hardware_interface_constants.hpp"
 #include "test_chainable_controller/test_chainable_controller.hpp"
 #include "test_controller/test_controller.hpp"
 
@@ -3854,3 +3855,147 @@ TEST_P(TestAsyncControllerAfterFailedModeSwitch, keeps_updating_after_failed_mod
 INSTANTIATE_TEST_SUITE_P(
   FailingHardwareMethod, TestAsyncControllerAfterFailedModeSwitch,
   testing::Values("throw_on_prepare_command_mode_switch", "fail_on_perform_mode_switch"));
+
+namespace
+{
+class RefusingStopController : public test_controller::TestController
+{
+public:
+  CallbackReturn on_deactivate(const rclcpp_lifecycle::State & previous_state) override
+  {
+    return refuse_deactivation ? CallbackReturn::FAILURE
+                               : test_controller::TestController::on_deactivate(previous_state);
+  }
+
+  size_t command_count() const { return command_interfaces_.size(); }
+
+  bool refuse_deactivation = true;
+};
+}  // namespace
+
+// A controller refusing to deactivate stays ACTIVE although its interface loans were released
+// (https://github.com/ros-controls/ros2_control/issues/3895)
+class TestRefusedDeactivation
+: public ControllerManagerFixture<controller_manager::ControllerManager>
+{
+public:
+  // without limits, so the fail values written by the controller reach the hardware
+  TestRefusedDeactivation()
+  : ControllerManagerFixture(ros2_control_test_assets::minimal_robot_urdf_no_limits)
+  {
+  }
+
+  static constexpr char REFUSING[] = "refusing_controller";
+  static constexpr char HEALTHY[] = "healthy_controller";
+
+  void SetUp() override
+  {
+    ControllerManagerFixture::SetUp();
+    refusing_->set_command_interface_configuration(
+      {controller_interface::interface_configuration_type::INDIVIDUAL,
+       ros2_control_test_assets::TEST_ACTUATOR_HARDWARE_COMMAND_INTERFACES});
+    healthy_->set_command_interface_configuration(
+      {controller_interface::interface_configuration_type::INDIVIDUAL,
+       ros2_control_test_assets::TEST_SYSTEM_HARDWARE_COMMAND_INTERFACES});
+    cm_->add_controller(refusing_, REFUSING, test_controller::TEST_CONTROLLER_CLASS_NAME);
+    cm_->add_controller(healthy_, HEALTHY, test_controller::TEST_CONTROLLER_CLASS_NAME);
+    {
+      ControllerManagerRunner cm_runner(this);
+      ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(REFUSING));
+      ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(HEALTHY));
+    }
+    switch_test_controllers({REFUSING, HEALTHY}, {}, STRICT);
+    ASSERT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, refusing_->get_lifecycle_state().id());
+    ASSERT_GT(refusing_->command_count(), 0u);
+  }
+
+  /// Runs some update cycles and checks which controllers were updated.
+  void expect_updates(bool refusing_updated)
+  {
+    const auto refusing_before = refusing_->internal_counter;
+    const auto healthy_before = healthy_->internal_counter;
+    for (int i = 0; i < 3; ++i)
+    {
+      EXPECT_EQ(controller_interface::return_type::OK, cm_->update(time_, PERIOD));
+    }
+    EXPECT_EQ(refusing_updated, refusing_->internal_counter > refusing_before);
+    EXPECT_GT(healthy_->internal_counter, healthy_before) << "unaffected controller must update";
+  }
+
+  void refuse_stop()
+  {
+    switch_test_controllers(
+      {}, {REFUSING}, STRICT, std::future_status::timeout,
+      controller_interface::return_type::ERROR);
+    ASSERT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, refusing_->get_lifecycle_state().id());
+    ASSERT_EQ(0u, refusing_->command_count()) << "loans are released on deactivation";
+  }
+
+  static constexpr auto STRICT = controller_manager_msgs::srv::SwitchController::Request::STRICT;
+  std::shared_ptr<RefusingStopController> refusing_ = std::make_shared<RefusingStopController>();
+  std::shared_ptr<test_controller::TestController> healthy_ =
+    std::make_shared<test_controller::TestController>();
+};
+
+TEST_F(TestRefusedDeactivation, sync_controller_not_updated_after_refused_stop)
+{
+  expect_updates(true);
+  ASSERT_NO_FATAL_FAILURE(refuse_stop());
+  expect_updates(false);
+}
+
+TEST_F(TestRefusedDeactivation, updates_resume_after_recovery)
+{
+  ASSERT_NO_FATAL_FAILURE(refuse_stop());
+  expect_updates(false);
+
+  // Stopping the controller again keeps it suspended while it still refuses
+  ASSERT_NO_FATAL_FAILURE(refuse_stop());
+  expect_updates(false);
+
+  // Recovery: a successful deactivation followed by an activation reclaims the loans
+  refusing_->refuse_deactivation = false;
+  switch_test_controllers({}, {REFUSING}, STRICT);
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, refusing_->get_lifecycle_state().id());
+  switch_test_controllers({REFUSING}, {}, STRICT);
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, refusing_->get_lifecycle_state().id());
+  ASSERT_GT(refusing_->command_count(), 0u);
+  expect_updates(true);
+}
+
+class TestRefusedDeactivationOnHardwareError : public TestRefusedDeactivation,
+                                               public testing::WithParamInterface<bool>
+{
+};
+
+TEST_P(TestRefusedDeactivationOnHardwareError, not_updated_after_refused_stop)
+{
+  const bool read_error = GetParam();
+  expect_updates(true);
+
+  // The value written by the controller makes the actuator hardware fail on read or write
+  refusing_->set_first_command_interface_value_to =
+    read_error ? test_constants::READ_FAIL_VALUE : test_constants::WRITE_FAIL_VALUE;
+  EXPECT_EQ(controller_interface::return_type::OK, cm_->update(time_, PERIOD));
+  if (read_error)
+  {
+    cm_->read(time_, PERIOD);
+  }
+  else
+  {
+    cm_->write(time_, PERIOD);
+  }
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, refusing_->get_lifecycle_state().id());
+  ASSERT_EQ(0u, refusing_->command_count());
+  expect_updates(false);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  ReadOrWrite, TestRefusedDeactivationOnHardwareError, testing::Values(true, false),
+  [](const testing::TestParamInfo<bool> & param_info)
+  { return param_info.param ? "read" : "write"; });
