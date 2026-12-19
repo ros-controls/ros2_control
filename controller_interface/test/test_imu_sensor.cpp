@@ -19,7 +19,11 @@
 #include "test_imu_sensor.hpp"
 
 #include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <future>
 #include <memory>
+#include <mutex>
 #include <string>
 #include <tuple>
 #include <vector>
@@ -137,4 +141,42 @@ TEST_F(IMUSensorTest, validate_all)
 
   // validate the count of state_interfaces_
   ASSERT_EQ(imu_sensor_->state_interfaces_.size(), 0u);
+}
+
+TEST_F(IMUSensorTest, unavailable_field_starts_as_nan_and_keeps_its_last_value)
+{
+  semantic_components::IMUSensor sensor(sensor_name_);
+  std::vector<hardware_interface::StateInterface::SharedPtr> states;
+  std::vector<hardware_interface::LoanedStateInterface> interfaces;
+  for (const auto & name : imu_interface_names_)
+  {
+    auto state = std::make_shared<hardware_interface::StateInterface>(sensor_name_, name);
+    ASSERT_TRUE(state->set_value(2.0));
+    interfaces.emplace_back(state);
+    states.push_back(state);
+  }
+  ASSERT_TRUE(sensor.assign_loaned_state_interfaces(interfaces));
+
+  sensor_msgs::msg::Imu message;
+  auto read_with_unavailable_field = [&]()
+  {
+    // Release the lock before joining the reader if it unexpectedly blocks.
+    std::future<bool> result;
+    std::scoped_lock lock(states[3]->get_mutex());
+    result =
+      std::async(std::launch::async, [&]() { return sensor.get_values_as_message(message); });
+    return result.wait_for(std::chrono::seconds(5)) == std::future_status::ready && result.get();
+  };
+  ASSERT_TRUE(read_with_unavailable_field());
+  EXPECT_TRUE(std::isnan(message.orientation.w));
+  EXPECT_DOUBLE_EQ(message.orientation.x, 2.0);
+
+  ASSERT_TRUE(sensor.get_values_as_message(message));
+  EXPECT_DOUBLE_EQ(message.orientation.w, 2.0);
+
+  ASSERT_TRUE(states[3]->set_value(3.0));
+  ASSERT_TRUE(read_with_unavailable_field());
+  EXPECT_DOUBLE_EQ(message.orientation.w, 2.0);
+  ASSERT_TRUE(sensor.get_values_as_message(message));
+  EXPECT_DOUBLE_EQ(message.orientation.w, 3.0);
 }

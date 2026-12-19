@@ -1,0 +1,18 @@
+# yaml-language-server: $schema=https://coderabbit.ai/integrations/schema.v2.json
+# AGENTS.md is picked up automatically via knowledge_base.code_guidelines (on by default).
+language: en-US
+tone_instructions: >-
+  Be brief. Comment only on bugs, real-time safety, API/ABI breaks, missing tests
+  and missing docs. No style nitpicks, no praise, no restating the diff.
+reviews:
+  profile: quiet
+  estimate_code_review_effort: false
+  sequence_diagrams: false
+  suggested_labels: false
+  suggested_reviewers: false
+  auto_review:
+    drafts: false
+  tools:
+    # pre-commit already runs black and flake8
+    ruff:
+      enabled: false
