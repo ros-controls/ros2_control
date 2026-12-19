@@ -91,22 +91,24 @@ public:
   template <typename T = double>
   [[nodiscard]] std::optional<T> get_optional(unsigned int max_tries = 10) const
   {
-    unsigned int nr_tries = 0;
-    do
-    {
-      ++get_value_statistics_.total_counter;
-      const std::optional<T> data = state_interface_->get_optional<T>();
-      if (data.has_value())
-      {
-        return data;
-      }
-      ++get_value_statistics_.failed_counter;
-      ++nr_tries;
-      std::this_thread::yield();
-    } while (nr_tries < max_tries);
+    return get_with_retries(
+      [this]() { return state_interface_->template get_optional<T>(); }, max_tries);
+  }
 
-    ++get_value_statistics_.timeout_counter;
-    return std::nullopt;
+  /**
+   * @brief Get the value of the state interface converted to double, for any data type castable
+   * to double, e.g. bool or uint8.
+   * @param max_tries The maximum number of tries to get the value.
+   * @return The value as double if it accessed successfully, std::nullopt otherwise.
+   * @throws std::runtime_error if the data type is not castable to double, see
+   * is_castable_to_double().
+   *
+   * @note Retries like get_optional().
+   */
+  [[nodiscard]] std::optional<double> get_optional_as_double(unsigned int max_tries = 10) const
+  {
+    return get_with_retries(
+      [this]() { return state_interface_->get_optional_as_double(); }, max_tries);
   }
 
   /**
@@ -127,6 +129,27 @@ protected:
   Deleter deleter_;
 
 private:
+  template <typename Getter>
+  auto get_with_retries(Getter getter, unsigned int max_tries) const -> decltype(getter())
+  {
+    unsigned int nr_tries = 0;
+    do
+    {
+      ++get_value_statistics_.total_counter;
+      const auto data = getter();
+      if (data.has_value())
+      {
+        return data;
+      }
+      ++get_value_statistics_.failed_counter;
+      ++nr_tries;
+      std::this_thread::yield();
+    } while (nr_tries < max_tries);
+
+    ++get_value_statistics_.timeout_counter;
+    return std::nullopt;
+  }
+
   struct HandleRTStatistics
   {
     unsigned int total_counter = 0;
