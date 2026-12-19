@@ -219,6 +219,8 @@ public:
    * @param[in] period The measured time taken by the last control loop iteration
    * @returns ControllerUpdateStatus. The status contains information if the update was triggered
    * successfully, the result of the update method and the execution duration of the update method.
+   * The update is not triggered after suspend_updates_until_reactivation() until the next
+   * activation.
    */
   ControllerUpdateStatus trigger_update(const rclcpp::Time & time, const rclcpp::Duration & period);
 
@@ -397,6 +399,15 @@ public:
    * that an async controller which stays active resumes its update cycles. Real-time safe.
    */
   void cancel_deactivation();
+
+  /**
+   * @brief Stop updating a controller that stays active after its interfaces were released.
+   *
+   * Called by the controller manager when the controller refuses to deactivate: it stays active,
+   * but its interface loans are already released, so trigger_update() skips it until the
+   * controller is activated again (after a successful deactivation). Real-time safe.
+   */
+  void suspend_updates_until_reactivation();
 
   std::string get_name() const;
 

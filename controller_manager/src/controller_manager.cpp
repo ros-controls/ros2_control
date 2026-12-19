@@ -2653,6 +2653,16 @@ void ControllerManager::deactivate_controllers(
             get_logger(), "After deactivating, controller '%s' is in state '%s', expected Inactive",
             controller_name.c_str(), new_state.label().c_str());
         }
+        if (new_state.id() == lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE)
+        {
+          // The controller refused to deactivate, but its interfaces are already released
+          controller->suspend_updates_until_reactivation();
+          RCLCPP_ERROR(
+            get_logger(),
+            "Controller '%s' refused to deactivate. It is not updated until it is deactivated and "
+            "activated again.",
+            controller_name.c_str());
+        }
       }
       catch (const std::exception & e)
       {
