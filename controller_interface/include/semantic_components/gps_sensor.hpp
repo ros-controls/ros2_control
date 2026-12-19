@@ -70,12 +70,16 @@ public:
   /**
    * @brief Return GPS's status e.g. fix/no_fix
    *
-   * @return Status
+   * @return Status, or STATUS_UNKNOWN if the value cannot be read or does not fit in int8_t
+   * (e.g. NaN, which a state interface holds until it is first written)
    */
   int8_t get_status() const
   {
     const auto data = state_interfaces_[0].get().get_optional();
-    if (data.has_value())
+    // casting NaN or an out-of-range double to an integer is undefined behaviour
+    if (
+      data.has_value() && data.value() >= std::numeric_limits<int8_t>::min() &&
+      data.value() <= std::numeric_limits<int8_t>::max())
     {
       return static_cast<int8_t>(data.value());
     }
@@ -85,12 +89,14 @@ public:
   /**
    * @brief Return service used by GPS e.g. fix/no_fix
    *
-   * @return Service
+   * @return Service, or SERVICE_UNKNOWN if the value cannot be read or does not fit in uint16_t
    */
   uint16_t get_service() const
   {
     const auto data = state_interfaces_[1].get().get_optional();
-    if (data.has_value())
+    if (
+      data.has_value() && data.value() >= std::numeric_limits<uint16_t>::min() &&
+      data.value() <= std::numeric_limits<uint16_t>::max())
     {
       return static_cast<uint16_t>(data.value());
     }
