@@ -109,7 +109,15 @@ bool sleep_for_sim_time(
       RCLCPP_WARN_THROTTLE(
         cm->get_logger(), *clock, 1000,
         "Detected backward simulation time jump; rebasing control loop deadline.");
-      state.previous_time = now;
+      if (!clock->started())
+      {
+        clock->wait_until_started();
+        state.previous_time = clock->now();
+      }
+      else
+      {
+        state.previous_time = now;
+      }
       return true;
     }
 

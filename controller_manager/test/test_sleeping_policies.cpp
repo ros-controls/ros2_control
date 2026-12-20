@@ -334,3 +334,66 @@ TEST_F(SleepingPoliciesSimTimeTest, sleep_for_sim_time_recovers_on_backward_cloc
   EXPECT_TRUE(sleep_result);
   EXPECT_DOUBLE_EQ(state.previous_time.seconds(), 1.0);
 }
+
+TEST_F(SleepingPoliciesSimTimeTest, sleep_for_sim_time_waits_for_clock_after_reset_to_zero)
+{
+  auto clock_node = std::make_shared<rclcpp::Node>("test_clock_zero_reset_pub");
+  auto clock_pub =
+    clock_node->create_publisher<rosgraph_msgs::msg::Clock>("/clock", rclcpp::ClockQoS());
+
+  auto publish_clock = [&](int64_t sec, uint32_t nanosec = 0)
+  {
+    rosgraph_msgs::msg::Clock msg;
+    msg.clock.sec = static_cast<int32_t>(sec);
+    msg.clock.nanosec = nanosec;
+    clock_pub->publish(msg);
+  };
+
+  ASSERT_TRUE(cm_->get_clock()->get_clock_type() == RCL_ROS_TIME);
+  const auto deadline = std::chrono::steady_clock::now() + 2s;
+  while (cm_->get_clock()->now().seconds() < 5.0 && std::chrono::steady_clock::now() < deadline)
+  {
+    publish_clock(5);
+    std::this_thread::sleep_for(10ms);
+  }
+
+  ASSERT_DOUBLE_EQ(cm_->get_clock()->now().seconds(), 5.0);
+
+  controller_manager::ControlLoopState state;
+  state.period = std::chrono::milliseconds(500);
+  state.previous_time = cm_->get_clock()->now();
+
+  std::atomic<bool> finished{false};
+  bool sleep_result = false;
+  std::thread sleep_thread(
+    [&]()
+    {
+      sleep_result = sleep_for_sim_time(cm_, state);
+      finished.store(true);
+    });
+
+  std::this_thread::sleep_for(50ms);
+  publish_clock(0);
+  std::this_thread::sleep_for(50ms);
+  publish_clock(0, 10000000);
+
+  const auto wake_deadline = std::chrono::steady_clock::now() + 1s;
+  while (!finished.load() && std::chrono::steady_clock::now() < wake_deadline)
+  {
+    std::this_thread::sleep_for(5ms);
+    publish_clock(0, 10000000);
+  }
+
+  const bool woke_before_cleanup = finished.load();
+  if (!woke_before_cleanup)
+  {
+    publish_clock(6);
+  }
+
+  sleep_thread.join();
+
+  EXPECT_TRUE(woke_before_cleanup);
+  EXPECT_TRUE(sleep_result);
+  EXPECT_GT(state.previous_time.nanoseconds(), 0);
+  EXPECT_NEAR(state.previous_time.seconds(), 0.01, 0.001);
+}
