@@ -40,7 +40,7 @@ bool sleep_for_sim_time(
     return false;
   }
 
-  const auto deadline = state.previous_time + state.period;
+  auto deadline = state.previous_time + state.period;
   if (clock->get_clock_type() != RCL_ROS_TIME || !clock->ros_time_is_active())
   {
     try
@@ -109,19 +109,32 @@ bool sleep_for_sim_time(
       RCLCPP_WARN_THROTTLE(
         cm->get_logger(), *clock, 1000,
         "Detected backward simulation time jump; rebasing control loop deadline.");
+      {
+        std::lock_guard<std::mutex> lock(mtx);
+        jumped_backward = false;
+      }
       if (!clock->started())
       {
-        clock->wait_until_started();
-        state.previous_time = clock->now();
+        try
+        {
+          clock->wait_until_started();
+        }
+        catch (const std::runtime_error & e)
+        {
+          RCLCPP_ERROR(
+            cm->get_logger(),
+            "wait_until_started failed with error: %s. Exiting control loop and aborting....",
+            e.what());
+          return false;
+        }
       }
-      else
-      {
-        state.previous_time = now;
-      }
-      return true;
+      const auto rebased_time = clock->now();
+      state.previous_time = rebased_time;
+      deadline = rebased_time + state.period;
+      continue;
     }
 
-    if (did_clock_change || now >= deadline)
+    if (did_clock_change || (now > state.previous_time && now >= deadline))
     {
       return true;
     }

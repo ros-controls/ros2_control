@@ -314,12 +314,16 @@ TEST_F(SleepingPoliciesSimTimeTest, sleep_for_sim_time_recovers_on_backward_cloc
 
   std::this_thread::sleep_for(50ms);
   publish_clock(1);
+  std::this_thread::sleep_for(100ms);
+  EXPECT_FALSE(finished.load());
+
+  publish_clock(1, 500000000);
 
   const auto wake_deadline = std::chrono::steady_clock::now() + 1s;
   while (!finished.load() && std::chrono::steady_clock::now() < wake_deadline)
   {
     std::this_thread::sleep_for(5ms);
-    publish_clock(1);
+    publish_clock(1, 500000000);
   }
 
   const bool woke_before_cleanup = finished.load();
@@ -376,12 +380,16 @@ TEST_F(SleepingPoliciesSimTimeTest, sleep_for_sim_time_waits_for_clock_after_res
   publish_clock(0);
   std::this_thread::sleep_for(50ms);
   publish_clock(0, 10000000);
+  std::this_thread::sleep_for(100ms);
+  EXPECT_FALSE(finished.load());
+
+  publish_clock(0, 510000000);
 
   const auto wake_deadline = std::chrono::steady_clock::now() + 1s;
   while (!finished.load() && std::chrono::steady_clock::now() < wake_deadline)
   {
     std::this_thread::sleep_for(5ms);
-    publish_clock(0, 10000000);
+    publish_clock(0, 510000000);
   }
 
   const bool woke_before_cleanup = finished.load();
