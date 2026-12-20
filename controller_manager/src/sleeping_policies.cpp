@@ -16,30 +16,115 @@
 
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <thread>
 
 #include "controller_manager/controller_manager.hpp"
 #include "rclcpp/logging.hpp"
+#include "rclcpp/utilities.hpp"
 
 bool sleep_for_sim_time(
   std::shared_ptr<controller_manager::ControllerManager> cm,
   controller_manager::ControlLoopState & state)
 {
-  // Implement sleep logic for simulated time
-  try
-  {
-    cm->get_clock()->sleep_until(state.previous_time + state.period);
-  }
-  catch (const std::runtime_error & e)
+  auto clock = cm->get_clock();
+  if (state.previous_time.get_clock_type() != clock->get_clock_type())
   {
     RCLCPP_ERROR(
-      cm->get_logger(), "sleep_until failed with error: %s. Exiting control loop and aborting....",
-      e.what());
+      cm->get_logger(),
+      "sleep_until failed: clock type mismatch between previous_time and controller manager "
+      "clock.");
     return false;
   }
-  return true;  // Placeholder return value
+
+  const auto deadline = state.previous_time + state.period;
+  if (clock->get_clock_type() != RCL_ROS_TIME || !clock->ros_time_is_active())
+  {
+    try
+    {
+      clock->sleep_until(deadline);
+    }
+    catch (const std::runtime_error & e)
+    {
+      RCLCPP_ERROR(
+        cm->get_logger(),
+        "sleep_until failed with error: %s. Exiting control loop and aborting....", e.what());
+      return false;
+    }
+    return true;
+  }
+
+  std::mutex mtx;
+  std::condition_variable cv;
+  bool jumped_backward = false;
+  bool clock_changed = false;
+  bool clock_updated = false;
+
+  rcl_jump_threshold_t threshold;
+  threshold.on_clock_change = true;
+  threshold.min_forward.nanoseconds = 1;
+  threshold.min_backward.nanoseconds = -1;
+
+  auto jump_handler = clock->create_jump_callback(
+    nullptr,
+    [&](const rcl_time_jump_t & jump)
+    {
+      std::lock_guard<std::mutex> lock(mtx);
+      if (jump.delta.nanoseconds < 0)
+      {
+        jumped_backward = true;
+      }
+      if (
+        jump.clock_change != RCL_ROS_TIME_NO_CHANGE &&
+        jump.clock_change != RCL_SYSTEM_TIME_NO_CHANGE)
+      {
+        clock_changed = true;
+      }
+      clock_updated = true;
+      cv.notify_all();
+    },
+    threshold);
+
+  while (rclcpp::ok())
+  {
+    {
+      std::lock_guard<std::mutex> lock(mtx);
+      clock_updated = false;
+    }
+
+    const auto now = clock->now();
+    bool did_jump_backward = false;
+    bool did_clock_change = false;
+    {
+      std::lock_guard<std::mutex> lock(mtx);
+      did_jump_backward = jumped_backward;
+      did_clock_change = clock_changed;
+    }
+
+    if (did_jump_backward || now < state.previous_time)
+    {
+      RCLCPP_WARN_THROTTLE(
+        cm->get_logger(), *clock, 1000,
+        "Detected backward simulation time jump; rebasing control loop deadline.");
+      state.previous_time = now;
+      return true;
+    }
+
+    if (did_clock_change || now >= deadline)
+    {
+      return true;
+    }
+
+    std::unique_lock<std::mutex> lock(mtx);
+    cv.wait_for(
+      lock, std::chrono::milliseconds(50),
+      [&]() { return jumped_backward || clock_changed || clock_updated; });
+  }
+
+  return false;
 }
 
 void sleep_for_blocking_read_write(
