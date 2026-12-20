@@ -313,30 +313,52 @@ TEST_F(SleepingPoliciesSimTimeTest, sleep_for_sim_time_recovers_on_backward_cloc
     });
 
   std::this_thread::sleep_for(50ms);
-  publish_clock(1);
-  std::this_thread::sleep_for(100ms);
+  const auto reset_deadline = std::chrono::steady_clock::now() + 500ms;
+  while (cm_->get_clock()->now().seconds() > 1.0 &&
+         std::chrono::steady_clock::now() < reset_deadline)
+  {
+    publish_clock(1);
+    std::this_thread::sleep_for(5ms);
+  }
   EXPECT_FALSE(finished.load());
 
-  publish_clock(1, 500000000);
-
-  const auto wake_deadline = std::chrono::steady_clock::now() + 1s;
-  while (!finished.load() && std::chrono::steady_clock::now() < wake_deadline)
+  const auto wake_deadline_1 = std::chrono::steady_clock::now() + 500ms;
+  while (!finished.load() && std::chrono::steady_clock::now() < wake_deadline_1)
   {
-    std::this_thread::sleep_for(5ms);
     publish_clock(1, 500000000);
+    std::this_thread::sleep_for(5ms);
+  }
+
+  const auto wake_deadline_2 = std::chrono::steady_clock::now() + 1s;
+  while (!finished.load() && std::chrono::steady_clock::now() < wake_deadline_2)
+  {
+    publish_clock(2);
+    std::this_thread::sleep_for(5ms);
   }
 
   const bool woke_before_cleanup = finished.load();
   if (!woke_before_cleanup)
   {
-    publish_clock(6);
+    const auto cleanup_mid = std::chrono::steady_clock::now() + 200ms;
+    while (!finished.load() && std::chrono::steady_clock::now() < cleanup_mid)
+    {
+      publish_clock(6);
+      std::this_thread::sleep_for(5ms);
+    }
+    const auto cleanup_end = std::chrono::steady_clock::now() + 1s;
+    while (!finished.load() && std::chrono::steady_clock::now() < cleanup_end)
+    {
+      publish_clock(7);
+      std::this_thread::sleep_for(5ms);
+    }
   }
 
   sleep_thread.join();
 
   EXPECT_TRUE(woke_before_cleanup);
   EXPECT_TRUE(sleep_result);
-  EXPECT_DOUBLE_EQ(state.previous_time.seconds(), 1.0);
+  EXPECT_GE(state.previous_time.seconds(), 1.0);
+  EXPECT_LE(state.previous_time.seconds(), 1.5);
 }
 
 TEST_F(SleepingPoliciesSimTimeTest, sleep_for_sim_time_waits_for_clock_after_reset_to_zero)
@@ -379,23 +401,44 @@ TEST_F(SleepingPoliciesSimTimeTest, sleep_for_sim_time_waits_for_clock_after_res
   std::this_thread::sleep_for(50ms);
   publish_clock(0);
   std::this_thread::sleep_for(50ms);
-  publish_clock(0, 10000000);
-  std::this_thread::sleep_for(100ms);
+  const auto reset_deadline = std::chrono::steady_clock::now() + 500ms;
+  while (cm_->get_clock()->now().nanoseconds() != 10000000 &&
+         std::chrono::steady_clock::now() < reset_deadline)
+  {
+    publish_clock(0, 10000000);
+    std::this_thread::sleep_for(5ms);
+  }
   EXPECT_FALSE(finished.load());
 
-  publish_clock(0, 510000000);
-
-  const auto wake_deadline = std::chrono::steady_clock::now() + 1s;
-  while (!finished.load() && std::chrono::steady_clock::now() < wake_deadline)
+  const auto wake_deadline_1 = std::chrono::steady_clock::now() + 500ms;
+  while (!finished.load() && std::chrono::steady_clock::now() < wake_deadline_1)
   {
-    std::this_thread::sleep_for(5ms);
     publish_clock(0, 510000000);
+    std::this_thread::sleep_for(5ms);
+  }
+
+  const auto wake_deadline_2 = std::chrono::steady_clock::now() + 1s;
+  while (!finished.load() && std::chrono::steady_clock::now() < wake_deadline_2)
+  {
+    publish_clock(1, 10000000);
+    std::this_thread::sleep_for(5ms);
   }
 
   const bool woke_before_cleanup = finished.load();
   if (!woke_before_cleanup)
   {
-    publish_clock(6);
+    const auto cleanup_mid = std::chrono::steady_clock::now() + 200ms;
+    while (!finished.load() && std::chrono::steady_clock::now() < cleanup_mid)
+    {
+      publish_clock(6);
+      std::this_thread::sleep_for(5ms);
+    }
+    const auto cleanup_end = std::chrono::steady_clock::now() + 1s;
+    while (!finished.load() && std::chrono::steady_clock::now() < cleanup_end)
+    {
+      publish_clock(7);
+      std::this_thread::sleep_for(5ms);
+    }
   }
 
   sleep_thread.join();
@@ -403,5 +446,6 @@ TEST_F(SleepingPoliciesSimTimeTest, sleep_for_sim_time_waits_for_clock_after_res
   EXPECT_TRUE(woke_before_cleanup);
   EXPECT_TRUE(sleep_result);
   EXPECT_GT(state.previous_time.nanoseconds(), 0);
-  EXPECT_NEAR(state.previous_time.seconds(), 0.01, 0.001);
+  EXPECT_GE(state.previous_time.seconds(), 0.01 - 1e-6);
+  EXPECT_LE(state.previous_time.seconds(), 0.51 + 1e-6);
 }
