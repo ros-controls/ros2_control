@@ -152,3 +152,11 @@ TEST_F(MagneticFieldSensorTest, axes_start_as_nan_and_keep_the_last_reading)
     last_readings = values;
   }
 }
+
+TEST(MagneticFieldSensorWithoutInterfacesTest, reports_nan_and_false)
+{
+  semantic_components::MagneticFieldSensor sensor("magnetic_field_sensor");
+  sensor_msgs::msg::MagneticField message;
+  EXPECT_FALSE(sensor.get_values_as_message(message));
+  EXPECT_TRUE(std::isnan(message.magnetic_field.x));
+}

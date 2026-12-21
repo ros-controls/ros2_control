@@ -39,25 +39,30 @@ public:
    * @brief Returns values as sensor_msgs::msg::MagneticField
    *
    * @param[out] message MagneticField message from values
-   * @return always returns true
+   * @return true if the state interfaces are assigned, false otherwise
    */
   bool get_values_as_message(sensor_msgs::msg::MagneticField & message)
   {
-    update_data_from_interfaces();
+    const bool assigned = update_data_from_interfaces();
     message.magnetic_field.x = data_[0];
     message.magnetic_field.y = data_[1];
     message.magnetic_field.z = data_[2];
-    return true;
+    return assigned;
   }
 
 private:
   /**
    * @brief Update the data array from the state interfaces.
    * @note This method is thread-safe and non-blocking.
+   * @return false, leaving the data untouched, if the state interfaces are not assigned.
    * @note Each axis keeps its last successful reading, or NaN until its first successful read.
    */
-  void update_data_from_interfaces()
+  bool update_data_from_interfaces()
   {
+    if (state_interfaces_.size() != data_.size())
+    {
+      return false;
+    }
     for (auto i = 0u; i < data_.size(); ++i)
     {
       const auto data = state_interfaces_[i].get().get_optional();
@@ -66,6 +71,7 @@ private:
         data_[i] = data.value();
       }
     }
+    return true;
   }
 
   /**
