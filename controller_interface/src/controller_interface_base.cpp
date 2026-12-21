@@ -465,4 +465,10 @@ void ControllerInterfaceBase::enable_introspection(bool enable)
   }
 }
 
+bool ControllerInterfaceBase::check_claimed_reference_interfaces(
+  const std::vector<std::string> & /*claimed_reference_interfaces*/)
+{
+  return false;
+}
+
 }  // namespace controller_interface

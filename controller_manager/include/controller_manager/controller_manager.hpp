@@ -504,6 +504,21 @@ private:
     const std::vector<ControllerSpec> & controllers, int strictness,
     const ControllersListIterator controller_it, std::string & message);
 
+  /**
+   * Check that every chainable following controller whose claimed reference interfaces change in
+   * the pending switch accepts the resulting set of claimed reference interfaces.
+   *
+   * \param[in] controllers list with controllers.
+   * \param[in] strictness switch strictness (STRICT or BEST_EFFORT).
+   * \param[out] message describing the result of the check.
+   *
+   * \returns return_type::OK if all affected following controllers accept their claimed reference
+   * interfaces (or invalid requests were dropped in BEST_EFFORT mode), otherwise
+   * return_type::ERROR.
+   */
+  controller_interface::return_type check_claimed_reference_interfaces_for_switch(
+    const std::vector<ControllerSpec> & controllers, int strictness, std::string & message);
+
   /// Checks if the fallback controllers of the given controllers are in the right
   /// state, so they can be activated immediately
   /**

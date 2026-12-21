@@ -59,6 +59,9 @@ class TestableTestChainableController : public test_chainable_controller::TestCh
     test_chained_controllers_deactivation_error_handling);
   FRIEND_TEST(
     TestControllerChainingWithControllerManager, test_chained_controllers_adding_in_random_order);
+  FRIEND_TEST(
+    TestControllerChainingWithControllerManager,
+    test_check_claimed_reference_interfaces_valid_and_rejected_subset);
 };
 
 class TestableControllerManager : public controller_manager::ControllerManager
@@ -93,6 +96,9 @@ class TestableControllerManager : public controller_manager::ControllerManager
     test_chained_controllers_deactivation_error_handling);
   FRIEND_TEST(
     TestControllerChainingWithControllerManager, test_chained_controllers_adding_in_random_order);
+  FRIEND_TEST(
+    TestControllerChainingWithControllerManager,
+    test_check_claimed_reference_interfaces_valid_and_rejected_subset);
 
 public:
   TestableControllerManager(
@@ -2282,6 +2288,224 @@ TEST_P(
     [&](const std::string & name)
     { return std::find(independent.begin(), independent.end(), name) != independent.end(); });
   EXPECT_EQ(independent_order, independent);
+}
+
+TEST_P(
+  TestControllerChainingWithControllerManager,
+  test_check_claimed_reference_interfaces_valid_and_rejected_subset)
+{
+  static constexpr char FOLLOWING[] = "following_jtc";
+  static constexpr char PRECEDING_VEL_ONLY[] = "preceding_vel_only";
+  static constexpr char PRECEDING_POS_VEL[] = "preceding_pos_vel";
+  static constexpr char STATE_READER[] = "state_reader_ctrl";
+  static constexpr char INDEPENDENT[] = "independent_ctrl";
+
+  auto following = std::make_shared<TestableTestChainableController>();
+  auto preceding_vel_only = std::make_shared<test_controller::TestController>();
+  auto preceding_pos_vel = std::make_shared<test_controller::TestController>();
+  auto state_reader = std::make_shared<test_controller::TestController>();
+  auto independent = std::make_shared<test_controller::TestController>();
+
+  following->set_reference_interface_names({"position", "velocity", "effort"});
+  following->set_exported_state_interface_names({"state_pos"});
+  following->set_check_claimed_reference_interfaces_callback(
+    [](const std::vector<std::string> & claimed)
+    {
+      const bool has_position =
+        std::find(claimed.begin(), claimed.end(), std::string(FOLLOWING) + "/position") !=
+        claimed.end();
+      const bool has_velocity =
+        std::find(claimed.begin(), claimed.end(), std::string(FOLLOWING) + "/velocity") !=
+        claimed.end();
+      return !has_velocity || has_position;
+    });
+
+  preceding_vel_only->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     {std::string(FOLLOWING) + "/velocity"}});
+
+  preceding_pos_vel->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     {std::string(FOLLOWING) + "/position", std::string(FOLLOWING) + "/velocity"}});
+  preceding_pos_vel->set_state_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     {std::string(FOLLOWING) + "/state_pos"}});
+
+  state_reader->set_state_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     {std::string(FOLLOWING) + "/state_pos"}});
+
+  cm_->add_controller(following, FOLLOWING, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(
+    preceding_vel_only, PRECEDING_VEL_ONLY, test_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(
+    preceding_pos_vel, PRECEDING_POS_VEL, test_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(state_reader, STATE_READER, test_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(independent, INDEPENDENT, test_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(FOLLOWING));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(PRECEDING_VEL_ONLY));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(PRECEDING_POS_VEL));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(STATE_READER));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(INDEPENDENT));
+
+  const bool is_strict =
+    (GetParam().strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT);
+
+  // Activating inactive following + invalid preceding together:
+  // STRICT rejects both and leaves reference interfaces unavailable;
+  // BEST_EFFORT activates only following in non-chained mode.
+  switch_test_controllers(
+    {FOLLOWING, PRECEDING_VEL_ONLY}, {}, GetParam().strictness,
+    is_strict ? std::future_status::ready : std::future_status::timeout,
+    is_strict ? controller_interface::return_type::ERROR : controller_interface::return_type::OK);
+
+  EXPECT_EQ(following->check_claimed_reference_interfaces_calls_, 1u);
+  EXPECT_EQ(
+    following->last_checked_reference_interfaces_,
+    std::vector<std::string>({std::string(FOLLOWING) + "/velocity"}));
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE,
+    preceding_vel_only->get_lifecycle_state().id());
+  EXPECT_FALSE(following->is_in_chained_mode());
+  if (is_strict)
+  {
+    EXPECT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, following->get_lifecycle_state().id());
+    EXPECT_FALSE(
+      cm_->resource_manager_->command_interface_is_available(std::string(FOLLOWING) + "/velocity"));
+    switch_test_controllers({FOLLOWING}, {}, GetParam().strictness);
+  }
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, following->get_lifecycle_state().id());
+
+  // State-only consumer must not trigger on_check_claimed_reference_interfaces.
+  const size_t calls_before_state_reader = following->check_claimed_reference_interfaces_calls_;
+  switch_test_controllers({STATE_READER}, {}, GetParam().strictness);
+  EXPECT_EQ(following->check_claimed_reference_interfaces_calls_, calls_before_state_reader);
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, state_reader->get_lifecycle_state().id());
+  EXPECT_FALSE(following->is_in_chained_mode());
+
+  // Activating invalid preceding + independent controller while following is already active:
+  // STRICT rejects both; BEST_EFFORT activates only independent and keeps following non-chained.
+  switch_test_controllers(
+    {PRECEDING_VEL_ONLY, INDEPENDENT}, {}, GetParam().strictness,
+    is_strict ? std::future_status::ready : std::future_status::timeout,
+    is_strict ? controller_interface::return_type::ERROR : controller_interface::return_type::OK);
+
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE,
+    preceding_vel_only->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, following->get_lifecycle_state().id());
+  EXPECT_FALSE(following->is_in_chained_mode());
+  EXPECT_EQ(
+    is_strict ? lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE
+              : lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE,
+    independent->get_lifecycle_state().id());
+
+  // Activating valid preceding controller claiming both reference and exported state interfaces:
+  // only reference interfaces are passed to on_check_claimed_reference_interfaces.
+  switch_test_controllers({PRECEDING_POS_VEL}, {}, GetParam().strictness);
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE,
+    preceding_pos_vel->get_lifecycle_state().id());
+  EXPECT_TRUE(following->is_in_chained_mode());
+  EXPECT_THAT(
+    following->last_checked_reference_interfaces_,
+    ::testing::ElementsAre(
+      std::string(FOLLOWING) + "/position", std::string(FOLLOWING) + "/velocity"));
+}
+
+TEST_P(
+  TestControllerChainingWithControllerManager,
+  test_check_claimed_reference_interfaces_multiple_preceding_and_partial_deactivation)
+{
+  static constexpr char FOLLOWING[] = "following_ctrl";
+  static constexpr char PRECEDING_POS[] = "preceding_pos";
+  static constexpr char PRECEDING_VEL[] = "preceding_vel";
+
+  auto following = std::make_shared<TestableTestChainableController>();
+  auto preceding_pos = std::make_shared<test_controller::TestController>();
+  auto preceding_vel = std::make_shared<test_controller::TestController>();
+
+  following->set_reference_interface_names({"position", "velocity"});
+  following->set_check_claimed_reference_interfaces_callback(
+    [](const std::vector<std::string> & claimed)
+    {
+      const bool has_position =
+        std::find(claimed.begin(), claimed.end(), std::string(FOLLOWING) + "/position") !=
+        claimed.end();
+      const bool has_velocity =
+        std::find(claimed.begin(), claimed.end(), std::string(FOLLOWING) + "/velocity") !=
+        claimed.end();
+      return !has_velocity || has_position;
+    });
+
+  preceding_pos->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     {std::string(FOLLOWING) + "/position"}});
+  preceding_vel->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     {std::string(FOLLOWING) + "/velocity"}});
+
+  cm_->add_controller(following, FOLLOWING, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(preceding_pos, PRECEDING_POS, test_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(preceding_vel, PRECEDING_VEL, test_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(FOLLOWING));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(PRECEDING_POS));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(PRECEDING_VEL));
+
+  const bool is_strict =
+    (GetParam().strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT);
+
+  // Activating both preceding controllers together provides both position and velocity.
+  switch_test_controllers({FOLLOWING, PRECEDING_POS, PRECEDING_VEL}, {}, GetParam().strictness);
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, following->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, preceding_pos->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, preceding_vel->get_lifecycle_state().id());
+  EXPECT_TRUE(following->is_in_chained_mode());
+  EXPECT_THAT(
+    following->last_checked_reference_interfaces_,
+    ::testing::UnorderedElementsAre(
+      std::string(FOLLOWING) + "/position", std::string(FOLLOWING) + "/velocity"));
+
+  // Deactivating only preceding_pos leaves only velocity claimed -> rejected.
+  switch_test_controllers(
+    {}, {PRECEDING_POS}, GetParam().strictness, std::future_status::ready,
+    is_strict ? controller_interface::return_type::ERROR : controller_interface::return_type::OK);
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, preceding_pos->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, preceding_vel->get_lifecycle_state().id());
+  EXPECT_TRUE(following->is_in_chained_mode());
+
+  // Deactivating only preceding_vel leaves position claimed -> accepted, stays in chained mode.
+  switch_test_controllers({}, {PRECEDING_VEL}, GetParam().strictness);
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, preceding_vel->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, preceding_pos->get_lifecycle_state().id());
+  EXPECT_TRUE(following->is_in_chained_mode());
+  EXPECT_THAT(
+    following->last_checked_reference_interfaces_,
+    ::testing::ElementsAre(std::string(FOLLOWING) + "/position"));
+
+  // Deactivating the last preceding controller leaves no references claimed -> check not called
+  // and following controller leaves chained mode.
+  const size_t calls_before_final_deact = following->check_claimed_reference_interfaces_calls_;
+  switch_test_controllers({}, {PRECEDING_POS}, GetParam().strictness);
+  EXPECT_EQ(following->check_claimed_reference_interfaces_calls_, calls_before_final_deact);
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, preceding_pos->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, following->get_lifecycle_state().id());
+  EXPECT_FALSE(following->is_in_chained_mode());
 }
 
 INSTANTIATE_TEST_SUITE_P(

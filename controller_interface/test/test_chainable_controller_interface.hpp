@@ -15,6 +15,7 @@
 #ifndef TEST_CHAINABLE_CONTROLLER_INTERFACE_HPP_
 #define TEST_CHAINABLE_CONTROLLER_INTERFACE_HPP_
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -87,6 +88,18 @@ public:
     return false;
   }
 
+  bool on_check_claimed_reference_interfaces(
+    const std::vector<std::string> & claimed_reference_interfaces) override
+  {
+    last_checked_reference_interfaces_ = claimed_reference_interfaces;
+    if (check_claimed_reference_interfaces_cb_)
+    {
+      return check_claimed_reference_interfaces_cb_(claimed_reference_interfaces);
+    }
+    return controller_interface::ChainableControllerInterface::
+      on_check_claimed_reference_interfaces(claimed_reference_interfaces);
+  }
+
   controller_interface::return_type update_reference_from_subscribers(
     const rclcpp::Time & /*time*/, const rclcpp::Duration & /*period*/) override
   {
@@ -125,6 +138,8 @@ public:
   hardware_interface::StateInterface::SharedPtr state_itf_ptr_;
   std::string name_prefix_of_interfaces_;
   double reference_interface_value_ = INTERFACE_VALUE_INITIAL_REF;
+  std::vector<std::string> last_checked_reference_interfaces_;
+  std::function<bool(const std::vector<std::string> &)> check_claimed_reference_interfaces_cb_;
 };
 
 class ChainableControllerInterfaceTest : public ::testing::Test

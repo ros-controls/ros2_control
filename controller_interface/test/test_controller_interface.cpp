@@ -73,6 +73,8 @@ TEST(TestableControllerInterface, init)
   // Even after configure is 10
   controller.configure();
   ASSERT_EQ(controller.get_update_rate(), 10u);
+  EXPECT_FALSE(controller.is_chainable());
+  EXPECT_FALSE(controller.check_claimed_reference_interfaces({"test/position"}));
 
   controller.get_node()->shutdown();
   rclcpp::shutdown();
