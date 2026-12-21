@@ -33,10 +33,14 @@ public:
   /**
    * @brief Return Range reported by a sensor
    *
-   * @return value of the range in meters
+   * @return value of the range in meters, NaN if the interface is not assigned or cannot be read
    */
   float get_range() const
   {
+    if (state_interfaces_.empty())
+    {
+      return std::numeric_limits<float>::quiet_NaN();
+    }
     const auto data = state_interfaces_[0].get().get_optional();
     if (data.has_value())
     {
@@ -50,12 +54,12 @@ public:
    *
    * Constructs and return a Range message from the current values.
    * @param[out] message Range message from values
-   * @return always returns true
+   * @return true if the state interface is assigned, false otherwise
    */
   bool get_values_as_message(sensor_msgs::msg::Range & message) const
   {
     message.range = get_range();
-    return true;
+    return !state_interfaces_.empty();
   }
 };
 

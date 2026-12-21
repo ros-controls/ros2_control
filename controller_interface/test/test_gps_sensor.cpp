@@ -14,6 +14,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cmath>
 #include <future>
 #include <iterator>
 #include <memory>
@@ -358,4 +359,23 @@ TEST_F(GPSSensorWithCovarianceTest, should_fill_gps_nav_sat_fix_msg_with_value_f
   EXPECT_THAT(
     message.position_covariance,
     testing::ElementsAreArray({0.5, 0.0, 0.0, 0.0, 0.2, 0.0, 0.0, 0.0, 0.7}));
+}
+
+TEST_F(GPSSensorTest, reports_unknown_and_false_without_interfaces)
+{
+  sensor_msgs::msg::NavSatFix message;
+  EXPECT_FALSE(sut.get_values_as_message(message));
+  EXPECT_EQ(message.status.status, sut.STATUS_UNKNOWN);
+  EXPECT_EQ(message.status.service, sut.SERVICE_UNKNOWN);
+  EXPECT_TRUE(std::isnan(message.latitude));
+  EXPECT_TRUE(std::isnan(message.longitude));
+  EXPECT_TRUE(std::isnan(message.altitude));
+}
+
+TEST_F(GPSSensorWithCovarianceTest, reports_zero_covariance_and_false_without_interfaces)
+{
+  sensor_msgs::msg::NavSatFix message;
+  message.position_covariance.fill(1.0);
+  EXPECT_FALSE(sut.get_values_as_message(message));
+  EXPECT_THAT(message.position_covariance, testing::Each(0.0));
 }
