@@ -41,7 +41,7 @@ public:
    * @param[out] message MagneticField message from values
    * @return true if the state interfaces are assigned, false otherwise
    */
-  bool get_values_as_message(sensor_msgs::msg::MagneticField & message)
+  bool get_values_as_message(sensor_msgs::msg::MagneticField & message) const
   {
     const bool assigned = update_data_from_interfaces();
     message.magnetic_field.x = data_[0];
@@ -57,7 +57,7 @@ private:
    * @return false, leaving the data untouched, if the state interfaces are not assigned.
    * @note Each axis keeps its last successful reading, or NaN until its first successful read.
    */
-  bool update_data_from_interfaces()
+  bool update_data_from_interfaces() const
   {
     if (state_interfaces_.size() != data_.size())
     {
@@ -77,7 +77,7 @@ private:
   /**
    * @brief Array to store the data of the magnetic field sensor
    */
-  std::array<double, 3> data_{};
+  mutable std::array<double, 3> data_{};
 };
 
 }  // namespace semantic_components

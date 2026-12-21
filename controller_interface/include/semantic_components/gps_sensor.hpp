@@ -151,7 +151,7 @@ public:
   template <
     typename U = void,
     typename = std::enable_if_t<sensor_option == GPSSensorOption::WithCovariance, U>>
-  const std::array<double, 9> & get_covariance()
+  const std::array<double, 9> & get_covariance() const
   {
     const auto data_1 = read_interface(5);
     const auto data_2 = read_interface(6);
@@ -177,7 +177,7 @@ public:
    * @param[out] message NavSatFix message from values
    * @return true if the state interfaces are assigned, false otherwise
    */
-  bool get_values_as_message(sensor_msgs::msg::NavSatFix & message)
+  bool get_values_as_message(sensor_msgs::msg::NavSatFix & message) const
   {
     message.status.status = get_status();
     message.status.service = get_service();
@@ -206,7 +206,7 @@ private:
     return state_interfaces_[index].get().get_optional();
   }
 
-  std::array<double, 9> covariance_{{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}};
+  mutable std::array<double, 9> covariance_{{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}};
 };
 
 }  // namespace semantic_components

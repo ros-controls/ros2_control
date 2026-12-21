@@ -376,6 +376,8 @@ TEST_F(GPSSensorWithCovarianceTest, reports_zero_covariance_and_false_without_in
 {
   sensor_msgs::msg::NavSatFix message;
   message.position_covariance.fill(1.0);
-  EXPECT_FALSE(sut.get_values_as_message(message));
+  const auto & const_sut = sut;
+  EXPECT_FALSE(const_sut.get_values_as_message(message));
   EXPECT_THAT(message.position_covariance, testing::Each(0.0));
+  EXPECT_THAT(const_sut.get_covariance(), testing::Each(0.0));
 }
