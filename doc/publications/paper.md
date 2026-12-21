@@ -57,19 +57,19 @@ The robot-specific control layer of the PR2 evolved into `ros_control` [@chitta2
 With ROS 2, the ecosystem moved to a new middleware, a managed node lifecycle and a focus on industrial and real-time use, and `ros_control` could not follow without a redesign.
 
 Two problems motivate `ros2_control`.
-First, writing robot drivers is hard: manufacturers ship proprietary APIs, and it is typically left to each user to wrap them for ROS.
-`ros2_control` gives manufacturers and researchers one well-defined plugin interface to implement, after which their robot works with every existing controller and every tool built on top of them.
-Second, writing robust controllers is hard: specialists tend to write controllers for their specific problem, which does not scale.
-Shared, configurable and widely tested controllers let researchers focus on their actual contribution, and the more a controller is used, the faster it matures.
+First, integrating robot hardware is laborious: manufacturers provide proprietary APIs, and without a common interface, each user has to write their own ROS wrapper around them.
+`ros2_control` gives manufacturers and researchers one well-defined plugin interface to implement, which opens up a large set of existing controllers, and the tools built on top of them, without robot-specific integration code.
+Second, robust controllers are rarely reusable: specialists tend to write them for one robot and one task, so each group ends up implementing and debugging similar algorithms again.
+Shared, configurable and widely tested controllers let researchers focus on their actual contribution, while fixes and improvements made by one group benefit all users.
 
 The target audience is robotics researchers and engineers who integrate robot hardware with ROS 2, develop new control algorithms, or need a reproducible path from simulation to the real robot.
 
 # State of the field
 
-Robot control frameworks such as OROCOS RTT [@soetens2005], YARP [@metta2006] and ArmarX [@vahrenkamp2015] provide real-time component models, middleware and, in the latter two cases, full robot software architectures, but they are standalone frameworks with their own component models; even where bridges to ROS 2 exist, as for OROCOS, they do not provide a hardware abstraction and controller management built on ROS 2 and its tooling.
+Robot control frameworks such as OROCOS RTT [@soetens2005], YARP [@metta2006] and ArmarX [@vahrenkamp2015] provide real-time component models, middleware and, in the latter two cases, full robot software architectures, but they are standalone frameworks with their own component models; although bridges to ROS 2 exist for some of them, such as OROCOS, these frameworks do not provide a hardware abstraction and controller management built on ROS 2 and its tooling.
 In ROS 1, `ros_control` [@chitta2017] filled the role of the hardware-agnostic control layer, complemented by real-time extensions such as RTCF [@fennel2021].
 Studies of real-time ROS 2 show that bounded latencies require a real-time kernel and careful configuration [@barut2021; @puck2021], and that the default executor gives no timing guarantees [@casini2026].
-Real-time control therefore needs a dedicated layer on top of the middleware, which itself provides neither hardware abstraction nor resource arbitration between controllers.
+ROS 2 itself also provides neither hardware abstraction nor arbitration between controllers that compete for the same hardware. Robot control therefore needs a dedicated layer on top of it that adds both and runs the control loop independently of the default executor.
 
 Porting `ros_control` was not sufficient, because its design had limitations that a ROS 2 framework needed to remove: interfaces were C++ types, so every new kind of interface required new classes in both hardware and controllers; hardware had no lifecycle, so components with different bring-up times could not be managed individually; all hardware shared a single control rate; and the framework relied on a deep hierarchy of templates.
 Building on ROS 2 instead of contributing to a non-ROS framework lets `ros2_control` reuse the ROS 2 lifecycle, parameter, launch and introspection tools that its users already rely on.
@@ -80,11 +80,11 @@ Building on ROS 2 instead of contributing to a non-ROS framework lets `ros2_cont
 
 `ros2_control` consists of three logical units (\autoref{fig:overview}):
 
-- **Controller and resource management.** The `controller_manager` loads hardware components and controllers as plugins, runs the read–update–write loop, and is the entry point for management and introspection over ROS 2 services and the command line. It enforces that each command interface is claimed by at most one active controller.
-- **Hardware abstraction.** Hardware components are plugins of three kinds with different semantics: *sensors* (read-only), *actuators* (single joint) and *systems* (multi-DoF). Each exports an arbitrary number of state and command interfaces identified by string names, so custom interfaces beyond position, velocity and effort need no framework changes. The robot's hardware is described in its URDF, so robots can be composed from independent components, such as a mobile base, an arm and a gripper from different vendors, without code changes. Simulators are integrated as hardware components as well, for example Gazebo [@koenig2004] and MuJoCo [@todorov2012; @danzglock2025], as is a mock hardware component for testing.
+- **Controller and resource management.** The `controller_manager` loads hardware components and controllers as plugins, runs the read–update–write loop, and is the entry point for management and introspection over ROS 2 topics, services, and the command line. It enforces that each command interface is claimed by at most one active controller.
+- **Hardware abstraction.** Hardware components are plugins of three kinds with different semantics: *sensors* (read-only), *actuators* (single joint) and *systems* (multi-DoF). Each exports an arbitrary number of state and command interfaces identified by string names, so custom interfaces beyond position, velocity and effort need no framework changes. The robot's hardware is described in its URDF, so robots can be composed from independent components, such as a mobile base, an arm and a gripper from different vendors, without code changes. Simulators are integrated as hardware components as well, for example Gazebo [@koenig2004] and MuJoCo [@todorov2012] , as is a mock hardware component for testing.
 - **Controllers.** Controllers implement control algorithms against claimed interfaces and expose standard ROS 2 topics and actions to applications. Broadcasters are controllers that only read state interfaces and publish them.
 
-Both hardware components and controllers follow the ROS 2 lifecycle state machine, so they can be configured, activated and exchanged at runtime, and hardware can be switched between control modes depending on which interfaces the active controllers claim.
+Both hardware components and controllers follow the ROS 2 lifecycle state machine, so they can be configured, activated and exchanged at runtime. When a controller switch changes which command interfaces are in use, the controller manager delegates the change of control mode, for example from position to effort, to the affected hardware components, which can reject unsupported combinations before the switch takes place.
 
 ![A mobile manipulator controlled with `ros2_control`: MoveIt 2, Nav2 and a custom application command standard controllers, which access the interfaces of independent arm, gripper and mobile-base hardware components or their simulated equivalent.\label{fig:mobile-manipulator}](figures/ros2_control_mobile_manipulator_control_arch_independent_hardware.png)
 
@@ -94,8 +94,8 @@ None of these applications know whether the commands are executed by a real robo
 
 The main design trade-off is between flexibility and real-time safety.
 Controllers and hardware exchange data through interface handles shared within the controller manager process rather than through ROS 2 messages.
-This keeps the control loop free of middleware latency and is designed to avoid memory allocation in steady-state operation, but all real-time code has to be loaded as plugins into one process, so a faulty plugin is not isolated from the others.
-Similarly, interfaces are identified by plain strings, which lets any robot define its own interfaces without framework changes at the cost of compile-time type safety; the framework instead checks at activation time that every interface a controller requests exists and that its command interfaces are not claimed by another controller, while state interfaces can be read by any number of controllers.
+This keeps the control loop free of middleware latency and is designed to avoid memory allocation in steady-state operation. The cost is that all real-time code is loaded as plugins into one process, so a plugin that crashes stops the whole control system, and one that blocks delays every other controller and hardware component.
+Similarly, interfaces are identified by name rather than by C++ type. Any robot can therefore define its own interfaces without framework changes, but a misspelled or missing interface is no longer caught by the compiler. The framework instead checks, when a controller is activated, that every interface it requests exists and is available.
 To keep this model expressive, later releases added *controller chaining*, where controllers export reference interfaces that other controllers command, so complex controllers can be built from simple ones; individual update rates for controllers and hardware components; asynchronous execution for slow optimization-based controllers or hardware with blocking communication; joint limiters; and built-in introspection of the control loop.
 For error handling, a hardware component that fails to read or write is moved to its error state and the controllers using it are deactivated, while a controller whose update fails deactivates its whole chain and configurable fallback controllers take over its command interfaces.
 
