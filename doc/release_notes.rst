@@ -8,7 +8,7 @@ This list summarizes important changes between Kilted Kaiju (previous) and Lyric
 controller_interface
 ********************
 * ``IMUSensor`` and ``PoseSensor`` now report NaN for each field until its first successful read. Later timeouts keep that field's last reading. (`#3902 <https://github.com/ros-controls/ros2_control/issues/3902>`__)
-* ``SemanticComponentInterface::get_values`` now overwrites the given vector instead of appending to it, so it can be reused every cycle, and returns ``false`` with NaN for an unreadable interface instead of throwing. ``LedRgbDevice::set_values_from_message`` now rejects NaN channels.
+* ``SemanticComponentInterface::get_values`` now overwrites the given vector instead of appending to it, so it can be reused every cycle, and returns ``false`` with NaN for an unreadable interface instead of throwing. ``LedRgbDevice::set_values_from_message`` now rejects NaN channels. (`#3923 <https://github.com/ros-controls/ros2_control/pull/3923>`__)
 * The new ``MagneticFieldSensor`` semantic component provides an interface for reading data from magnetometers. (`#2627 <https://github.com/ros-controls/ros2_control/pull/2627>`__)
 * The controller_manager will now deactivate the entire controller chain if a controller in the chain fails during the update cycle. `(#2681 <https://github.com/ros-controls/ros2_control/pull/2681>`__)
 * The update rate of the controller will now be approximated to a closer achievable frequency, when its frequency is not achievable with the current controller manager update rate. (`#2828 <https://github.com/ros-controls/ros2_control/pull/2828>`__)
