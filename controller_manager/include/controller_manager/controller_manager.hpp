@@ -519,6 +519,23 @@ private:
   controller_interface::return_type check_claimed_reference_interfaces_for_switch(
     const std::vector<ControllerSpec> & controllers, int strictness, std::string & message);
 
+  /**
+   * Restore exported interface availability for inactive, non-chained controllers whose exports
+   * were provisionally enabled during switch validation.
+   *
+   * \param[in] controllers list with controllers.
+   * \param[in] force_all if true, roll back even controllers still in activate_request.
+   */
+  void rollback_provisional_exports(
+    const std::vector<ControllerSpec> & controllers, bool force_all);
+
+  void activate_controllers_impl(
+    const std::vector<ControllerSpec> & rt_controller_list,
+    const std::vector<std::string> & controllers_to_activate, int strictness,
+    std::unordered_map<std::string, std::vector<std::string>> * acquired_command_interfaces);
+
+  void flush_pending_fallback_claims();
+
   /// Checks if the fallback controllers of the given controllers are in the right
   /// state, so they can be activated immediately
   /**
@@ -716,6 +733,8 @@ private:
   rclcpp::Clock::SharedPtr trigger_clock_ = nullptr;
   std::unique_ptr<rclcpp::PreShutdownCallbackHandle> preshutdown_cb_handle_{nullptr};
   RTControllerListWrapper rt_controllers_wrapper_;
+
+  void sync_pending_fallback_claims();
   std::unordered_map<std::string, ControllerChainSpec> controller_chain_spec_;
   std::vector<std::string> ordered_controllers_names_;
   /// mutex copied from ROS1 Control, protects service callbacks
@@ -819,6 +838,13 @@ private:
 
   SwitchParams switch_params_;
 
+  // Non-blocking handoff for command interfaces loaned during RT fallback activations.
+  std::mutex fallback_claims_mutex_;
+  std::atomic_bool pending_fallback_claims_dirty_{false};
+  std::unordered_map<std::string, std::vector<std::string>> pending_fallback_claims_;
+  // Service-thread cache (protected by controllers_lock_) persisted without waiting for an RT tick.
+  std::unordered_map<std::string, std::vector<std::string>> persisted_fallback_claims_;
+
   struct RTBufferVariables
   {
     RTBufferVariables()
@@ -851,6 +877,7 @@ private:
     std::vector<std::string> fallback_controllers_list;
     std::vector<std::string> interfaces_to_start;
     std::vector<std::string> interfaces_to_stop;
+    std::unordered_map<std::string, std::vector<std::string>> fallback_activated_interfaces;
     std::string concatenated_string;
   };
   RTBufferVariables rt_buffer_;

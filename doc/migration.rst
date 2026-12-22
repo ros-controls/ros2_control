@@ -83,6 +83,8 @@ ChainableControllerInterface
 
 * The exported state interfaces are now returned as ``ConstSharedPtr`` from ``ChainableControllerInterface::export_state_interfaces()`` to ensure they are read-only for consumers (`#1767 <https://github.com/ros-controls/ros2_control/pull/1767>`_).
 
+* ``ControllerInterfaceBase`` adds the virtual method ``check_claimed_reference_interfaces()`` and ``ChainableControllerInterface`` adds the protected virtual hook ``on_check_claimed_reference_interfaces()`` (`#3873 <https://github.com/ros-controls/ros2_control/issues/3873>`_). Controller plugins must be rebuilt against the updated virtual-table ABI. Default behavior is unchanged (``ChainableControllerInterface::on_check_claimed_reference_interfaces()`` returns ``true``).
+
 * The internal storage variables ``reference_interfaces_`` and ``state_interfaces_values_`` have been removed (`#2988 <https://github.com/ros-controls/ros2_control/pull/2988>`_, `#3610 <https://github.com/ros-controls/ros2_control/pull/3610>`__). Values now live inside the exported interfaces themselves. Keep the shared pointers created in ``on_export_*_interfaces_list()`` as members, or use the ordered exported interface containers (``ordered_exported_state_interfaces_`` and ``ordered_exported_reference_interfaces_``), and access the values through ``get_optional()`` and ``set_value()`` in ``update_reference_from_subscribers()``, ``update_and_write_commands()`` and ``on_set_chained_mode()``:
 
   .. code-block:: cpp
@@ -249,6 +251,8 @@ controller_manager
         executable="spawner",
         arguments=["diffbot_base_controller", "--no-unload-on-configure-failure"],
     )
+
+* ``ControllerManager`` adds internal members to support pre-switch claimed reference interface checks and RT-safe fallback claim tracking (`#3873 <https://github.com/ros-controls/ros2_control/issues/3873>`_). Downstream applications that construct ``ControllerManager`` directly must be rebuilt against the updated class layout.
 
 hardware_interface
 ******************

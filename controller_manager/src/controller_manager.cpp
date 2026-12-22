@@ -361,6 +361,7 @@ void extract_command_interfaces_for_controller(
 controller_interface::return_type evaluate_switch_result(
   const std::vector<std::string> & activate_list, const std::vector<std::string> & deactivate_list,
   const std::unordered_map<std::string, std::vector<std::string>> & activated_command_interfaces,
+  std::unordered_map<std::string, std::vector<std::string>> & persisted_fallback_claims,
   int strictness, rclcpp::Logger logger,
   std::vector<controller_manager::ControllerSpec> & controllers_spec, std::string & message)
 {
@@ -378,11 +379,22 @@ controller_interface::return_type evaluate_switch_result(
       if (acquired_it != activated_command_interfaces.end())
       {
         controller.info.claimed_interfaces = acquired_it->second;
+        persisted_fallback_claims.erase(controller.info.name);
+      }
+      else
+      {
+        const auto fb_it = persisted_fallback_claims.find(controller.info.name);
+        if (fb_it != persisted_fallback_claims.end())
+        {
+          controller.info.claimed_interfaces = fb_it->second;
+          persisted_fallback_claims.erase(fb_it);
+        }
       }
     }
     else
     {
       controller.info.claimed_interfaces.clear();
+      persisted_fallback_claims.erase(controller.info.name);
     }
     if (
       std::find(activate_list.begin(), activate_list.end(), controller.info.name) !=
@@ -2098,7 +2110,15 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
   std::lock_guard<RTControllerListWrapper::controllers_lock_type> guard(
     rt_controllers_wrapper_.controllers_lock_);
 
+  sync_pending_fallback_claims();
+
   const std::vector<ControllerSpec> & controllers = rt_controllers_wrapper_.get_updated_list(guard);
+  const auto abort_switch = [&]()
+  {
+    rollback_provisional_exports(controllers, true);
+    clear_requests();
+    return controller_interface::return_type::ERROR;
+  };
 
   // if a preceding controller is deactivated, all first-level controllers should be switched 'from'
   // chained mode
@@ -2179,9 +2199,7 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
       if (strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT)
       {
         RCLCPP_ERROR(get_logger(), "Aborting, no controller is switched! (::STRICT switch)");
-        // reset all lists
-        clear_requests();
-        return controller_interface::return_type::ERROR;
+        return abort_switch();
       }
     }
   }
@@ -2229,9 +2247,7 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
       if (strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT)
       {
         RCLCPP_ERROR(get_logger(), "Aborting, no controller is switched! (::STRICT switch)");
-        // reset all lists
-        clear_requests();
-        return controller_interface::return_type::ERROR;
+        return abort_switch();
       }
     }
   }
@@ -2301,13 +2317,7 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
       {
         message = msg;
         RCLCPP_ERROR(get_logger(), "%s", msg.c_str());
-        switch_params_.deactivate_request.clear();
-        switch_params_.deactivate_command_interface_request.clear();
-        switch_params_.activate_request.clear();
-        switch_params_.activate_command_interface_request.clear();
-        switch_params_.to_chained_mode_request.clear();
-        switch_params_.from_chained_mode_request.clear();
-        return controller_interface::return_type::ERROR;
+        return abort_switch();
       }
       RCLCPP_WARN(get_logger(), "%s", msg.c_str());
       return controller_interface::return_type::OK;
@@ -2383,6 +2393,7 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
   {
     message = "After checking the controllers, no controllers need to be activated or deactivated.";
     RCLCPP_INFO(get_logger(), "Empty activate and deactivate list, not requesting switch");
+    rollback_provisional_exports(controllers, false);
     clear_requests();
     return controller_interface::return_type::OK;
   }
@@ -2392,8 +2403,7 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
       controllers, switch_params_.activate_request, switch_params_.deactivate_request, message) !=
     controller_interface::return_type::OK)
   {
-    clear_requests();
-    return controller_interface::return_type::ERROR;
+    return abort_switch();
   }
 
   RCLCPP_DEBUG(get_logger(), "Request for command interfaces from activating controllers:");
@@ -2429,8 +2439,7 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
     {
       message = "Could not switch controllers since prepare command mode switch was rejected.";
       RCLCPP_ERROR(get_logger(), "%s", message.c_str());
-      clear_requests();
-      return controller_interface::return_type::ERROR;
+      return abort_switch();
     }
   }
 
@@ -2494,7 +2503,8 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
   // update the claimed interface controller info
   auto switch_result = evaluate_switch_result(
     switch_params_.activate_request, switch_params_.deactivate_request,
-    switch_params_.activated_command_interfaces, strictness, get_logger(), to, message);
+    switch_params_.activated_command_interfaces, persisted_fallback_claims_, strictness,
+    get_logger(), to, message);
 
   // switch lists
   rt_controllers_wrapper_.switch_updated_list(guard);
@@ -2720,6 +2730,14 @@ void ControllerManager::activate_controllers(
   const std::vector<ControllerSpec> & rt_controller_list,
   const std::vector<std::string> & controllers_to_activate, int strictness)
 {
+  activate_controllers_impl(rt_controller_list, controllers_to_activate, strictness, nullptr);
+}
+
+void ControllerManager::activate_controllers_impl(
+  const std::vector<ControllerSpec> & rt_controller_list,
+  const std::vector<std::string> & controllers_to_activate, int strictness,
+  std::unordered_map<std::string, std::vector<std::string>> * acquired_command_interfaces)
+{
   std::vector<std::string> failed_controllers_command_interfaces;
   bool is_successful = true;
   // Make all chainable interfaces available before activating controllers
@@ -2881,7 +2899,10 @@ void ControllerManager::activate_controllers(
       resource_manager_->make_controller_exported_state_interfaces_available(controller_name);
       resource_manager_->make_controller_reference_interfaces_available(controller_name);
     }
-    switch_params_.activated_command_interfaces[controller_name] = command_interface_names;
+    if (acquired_command_interfaces != nullptr)
+    {
+      (*acquired_command_interfaces)[controller_name] = command_interface_names;
+    }
   }
   if (
     !is_successful && strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT)
@@ -3441,8 +3462,9 @@ void ControllerManager::manage_switch()
 
   // activate controllers once the switch is fully complete
   const auto act_start_time = std::chrono::steady_clock::now();
-  activate_controllers(
-    rt_controller_list, switch_params_.activate_request, switch_params_.strictness);
+  activate_controllers_impl(
+    rt_controller_list, switch_params_.activate_request, switch_params_.strictness,
+    &switch_params_.activated_command_interfaces);
   execution_time_.activation_time =
     std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - act_start_time)
       .count();
@@ -3459,6 +3481,7 @@ controller_interface::return_type ControllerManager::update(
   const rclcpp::Time & time, const rclcpp::Duration & period)
 {
   const auto start_time = std::chrono::steady_clock::now();
+  flush_pending_fallback_claims();
   execution_time_.switch_time = 0.0;
   execution_time_.switch_chained_mode_time = 0.0;
   execution_time_.activation_time = 0.0;
@@ -3662,9 +3685,11 @@ controller_interface::return_type ControllerManager::update(
     deactivate_controllers(rt_controller_list, rt_buffer_.deactivate_controllers_list);
     if (!rt_buffer_.fallback_controllers_list.empty())
     {
-      activate_controllers(
+      activate_controllers_impl(
         rt_controller_list, rt_buffer_.fallback_controllers_list,
-        controller_manager_msgs::srv::SwitchController::Request::STRICT);
+        controller_manager_msgs::srv::SwitchController::Request::STRICT,
+        &rt_buffer_.fallback_activated_interfaces);
+      flush_pending_fallback_claims();
     }
     // To publish the activity of the failing controllers and the fallback controllers
     publish_activity();
@@ -4206,6 +4231,70 @@ controller_interface::return_type ControllerManager::check_preceding_controllers
   return controller_interface::return_type::OK;
 }
 
+void ControllerManager::flush_pending_fallback_claims()
+{
+  if (rt_buffer_.fallback_activated_interfaces.empty())
+  {
+    return;
+  }
+  std::unique_lock<std::mutex> lock(fallback_claims_mutex_, std::try_to_lock);
+  if (!lock.owns_lock())
+  {
+    return;
+  }
+  for (auto & [name, interfaces] : rt_buffer_.fallback_activated_interfaces)
+  {
+    pending_fallback_claims_[name] = std::move(interfaces);
+  }
+  rt_buffer_.fallback_activated_interfaces.clear();
+  pending_fallback_claims_dirty_.store(true, std::memory_order_release);
+}
+
+void ControllerManager::sync_pending_fallback_claims()
+{
+  if (!pending_fallback_claims_dirty_.exchange(false, std::memory_order_acquire))
+  {
+    return;
+  }
+  std::lock_guard<std::mutex> lock(fallback_claims_mutex_);
+  for (auto & [name, interfaces] : pending_fallback_claims_)
+  {
+    persisted_fallback_claims_[name] = std::move(interfaces);
+  }
+  pending_fallback_claims_.clear();
+}
+
+void ControllerManager::rollback_provisional_exports(
+  const std::vector<ControllerSpec> & controllers, bool force_all)
+{
+  const auto find_controller = [&](const std::string & name)
+  {
+    return std::find_if(
+      controllers.begin(), controllers.end(),
+      std::bind(controller_name_compare, std::placeholders::_1, name));
+  };
+  for (const auto & name : switch_params_.provisionally_available_state_exports)
+  {
+    const auto it = find_controller(name);
+    if (
+      it != controllers.end() && !is_controller_active(it->c) && !it->c->is_in_chained_mode() &&
+      (force_all || !ros2_control::has_item(switch_params_.activate_request, name)))
+    {
+      resource_manager_->make_controller_exported_state_interfaces_unavailable(name);
+    }
+  }
+  for (const auto & name : switch_params_.provisionally_available_ref_exports)
+  {
+    const auto it = find_controller(name);
+    if (
+      it != controllers.end() && !is_controller_active(it->c) && !it->c->is_in_chained_mode() &&
+      (force_all || !ros2_control::has_item(switch_params_.activate_request, name)))
+    {
+      resource_manager_->make_controller_reference_interfaces_unavailable(name);
+    }
+  }
+}
+
 controller_interface::return_type ControllerManager::check_claimed_reference_interfaces_for_switch(
   const std::vector<ControllerSpec> & controllers, int strictness, std::string & message)
 {
@@ -4216,36 +4305,35 @@ controller_interface::return_type ControllerManager::check_claimed_reference_int
       std::bind(controller_name_compare, std::placeholders::_1, name));
   };
 
-  const auto rollback_provisional_exports = [&](bool force_all)
+  // Provisionally expose exports of inactive chainable controllers being activated so that
+  // availability-filtered configurations (ALL, REGEX, INDIVIDUAL_BEST_EFFORT) on activating
+  // preceding controllers resolve the reference interfaces they will actually claim.
+  for (const auto & name : switch_params_.activate_request)
   {
-    for (const auto & name : switch_params_.provisionally_available_state_exports)
+    const auto it = find_controller(name);
+    if (
+      it != controllers.end() && !is_controller_active(it->c) && it->c->is_chainable() &&
+      !it->c->is_in_chained_mode())
     {
-      const auto it = find_controller(name);
-      if (
-        it != controllers.end() && !is_controller_active(it->c) && !it->c->is_in_chained_mode() &&
-        (force_all || !ros2_control::has_item(switch_params_.activate_request, name)))
-      {
-        resource_manager_->make_controller_exported_state_interfaces_unavailable(name);
-      }
+      ros2_control::add_item(switch_params_.provisionally_available_state_exports, name);
+      resource_manager_->make_controller_exported_state_interfaces_available(name);
+      ros2_control::add_item(switch_params_.provisionally_available_ref_exports, name);
+      resource_manager_->make_controller_reference_interfaces_available(name);
     }
-    for (const auto & name : switch_params_.provisionally_available_ref_exports)
-    {
-      const auto it = find_controller(name);
-      if (
-        it != controllers.end() && !is_controller_active(it->c) && !it->c->is_in_chained_mode() &&
-        (force_all || !ros2_control::has_item(switch_params_.activate_request, name)))
-      {
-        resource_manager_->make_controller_reference_interfaces_unavailable(name);
-      }
-    }
-  };
+  }
 
   const auto get_cmd_interfaces = [&](const ControllerSpec & ctrl, bool use_active_claimed)
   {
     if (use_active_claimed)
     {
-      // Use the snapshot recorded at activation rather than re-querying currently available
-      // interfaces, so ALL controllers do not appear to claim interfaces exported later.
+      // Use the snapshot recorded at activation (including RT fallback activations) rather than
+      // re-querying currently available interfaces, so ALL controllers do not appear to claim
+      // interfaces exported later.
+      const auto fb_it = persisted_fallback_claims_.find(ctrl.info.name);
+      if (fb_it != persisted_fallback_claims_.end())
+      {
+        return fb_it->second;
+      }
       return ctrl.info.claimed_interfaces;
     }
     return get_command_interfaces_names(ctrl.c, resource_manager_);
@@ -4351,7 +4439,7 @@ controller_interface::return_type ControllerManager::check_claimed_reference_int
             "interfaces: {}"),
           ctrl.info.name, e.what());
         RCLCPP_ERROR(get_logger(), "%s", message.c_str());
-        rollback_provisional_exports(true);
+        rollback_provisional_exports(controllers, true);
         clear_requests();
         if (!params_->handle_exceptions)
         {
@@ -4367,7 +4455,7 @@ controller_interface::return_type ControllerManager::check_claimed_reference_int
             "interfaces."),
           ctrl.info.name);
         RCLCPP_ERROR(get_logger(), "%s", message.c_str());
-        rollback_provisional_exports(true);
+        rollback_provisional_exports(controllers, true);
         clear_requests();
         if (!params_->handle_exceptions)
         {
@@ -4389,7 +4477,7 @@ controller_interface::return_type ControllerManager::check_claimed_reference_int
       if (strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT)
       {
         RCLCPP_ERROR(get_logger(), "Aborting, no controller is switched! (::STRICT switch)");
-        rollback_provisional_exports(true);
+        rollback_provisional_exports(controllers, true);
         clear_requests();
         return controller_interface::return_type::ERROR;
       }
@@ -4498,7 +4586,7 @@ controller_interface::return_type ControllerManager::check_claimed_reference_int
             {
               continue;
             }
-            const auto cmd_itfs = retained.info.claimed_interfaces;
+            const auto cmd_itfs = get_cmd_interfaces(retained, true);
             const auto state_itfs = get_state_interfaces_names(retained.c, resource_manager_);
             auto all_itfs = cmd_itfs;
             all_itfs.insert(all_itfs.end(), state_itfs.begin(), state_itfs.end());
@@ -4584,7 +4672,7 @@ controller_interface::return_type ControllerManager::check_claimed_reference_int
     }
   }
 
-  rollback_provisional_exports(false);
+  rollback_provisional_exports(controllers, false);
 
   if (
     policy_rejected && switch_params_.activate_request.empty() &&
