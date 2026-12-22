@@ -200,52 +200,63 @@ struct ChainedModeSnapshot
       committed = true;
       return true;
     }
+    restore();
     return false;
   }
 
-  ~ChainedModeSnapshot()
+  void restore()
   {
     if (committed || to_req == nullptr)
     {
       return;
     }
+    committed = true;
     *to_req = to_chained_mode_request;
     *from_req = from_chained_mode_request;
-    for (const auto & controller : *controllers)
+
+    auto revert_newly_available =
+      [&](
+        const std::vector<std::string> & current_itfs,
+        const std::unordered_set<std::string> & previous_itfs, auto make_unavailable)
     {
-      if (
-        !controller.c->is_chainable() ||
-        (!is_controller_active(controller.c) && !is_controller_inactive(controller.c)))
+      std::unordered_set<std::string> reverted_controllers;
+      for (const auto & itf : current_itfs)
       {
-        continue;
+        if (previous_itfs.find(itf) != previous_itfs.end())
+        {
+          continue;
+        }
+        const auto split_pos = itf.find_first_of('/');
+        if (split_pos == std::string::npos)
+        {
+          continue;
+        }
+        const std::string ctrl_name = itf.substr(0, split_pos);
+        if (!reverted_controllers.insert(ctrl_name).second)
+        {
+          continue;
+        }
+        const auto ctrl_it = std::find_if(
+          controllers->begin(), controllers->end(),
+          std::bind(controller_name_compare, std::placeholders::_1, ctrl_name));
+        if (ctrl_it != controllers->end() && ctrl_it->c->is_chainable())
+        {
+          make_unavailable(ctrl_name);
+        }
       }
-      const auto state_itfs =
-        resource_manager->get_controller_exported_state_interface_names(controller.info.name);
-      if (
-        !state_itfs.empty() &&
-        std::none_of(
-          state_itfs.begin(), state_itfs.end(),
-          [&](const std::string & itf)
-          { return available_state_itfs.find(itf) != available_state_itfs.end(); }) &&
-        resource_manager->state_interface_is_available(state_itfs.front()))
-      {
-        resource_manager->make_controller_exported_state_interfaces_unavailable(
-          controller.info.name);
-      }
-      const auto ref_itfs =
-        resource_manager->get_controller_reference_interface_names(controller.info.name);
-      if (
-        !ref_itfs.empty() &&
-        std::none_of(
-          ref_itfs.begin(), ref_itfs.end(),
-          [&](const std::string & itf)
-          { return available_cmd_itfs.find(itf) != available_cmd_itfs.end(); }) &&
-        resource_manager->command_interface_is_available(ref_itfs.front()))
-      {
-        resource_manager->make_controller_reference_interfaces_unavailable(controller.info.name);
-      }
-    }
+    };
+
+    revert_newly_available(
+      resource_manager->available_state_interfaces(), available_state_itfs,
+      [&](const std::string & name)
+      { resource_manager->make_controller_exported_state_interfaces_unavailable(name); });
+    revert_newly_available(
+      resource_manager->available_command_interfaces(), available_cmd_itfs,
+      [&](const std::string & name)
+      { resource_manager->make_controller_reference_interfaces_unavailable(name); });
   }
+
+  ~ChainedModeSnapshot() { restore(); }
 };
 
 void controller_chain_spec_cleanup(
