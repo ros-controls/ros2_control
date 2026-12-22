@@ -48,7 +48,7 @@ Robots are built from motors, sensors and grippers that each come with their own
 `ros2_control` is an open-source real-time-capable C++ control framework for the Robot Operating System 2 (ROS 2) [@macenski2022] that separates these two worlds.
 Hardware vendors and researchers write a *hardware component* once for a robot or a simulator; control engineers write *controllers* once against named state and command interfaces; and a *controller manager* connects both in a real-time loop, manages their lifecycle and guarantees exclusive access to every command interface.
 As a result, the same controllers and configuration run unchanged on a simulated robot and on the real one, and higher-level software such as motion planning or navigation can command any supported robot through standard ROS 2 interfaces.
-By providing a vendor-agnostic interface between control algorithms and hardware, `ros2_control`, together with the ready-to-use controllers in `ros2_controllers`, has become the de-facto standard control layer of the ROS 2 ecosystem. MoveIt 2 executes trajectories through its controllers, Nav2 commonly commands mobile bases through them, and many commercial robots have `ros2_control` drivers, often maintained by their manufacturers. 
+By providing a vendor-agnostic interface between control algorithms and hardware, `ros2_control`, together with the ready-to-use controllers in `ros2_controllers`, has become the de-facto standard control layer of the ROS 2 ecosystem. MoveIt 2 executes trajectories through its controllers, Nav2 commonly commands mobile bases through them, and many commercial robots have `ros2_control` drivers, often maintained by their manufacturers.
 
 # Statement of need
 
