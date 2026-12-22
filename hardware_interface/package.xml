@@ -13,9 +13,11 @@
   <buildtool_depend>ament_cmake_gen_version_h</buildtool_depend>
   <build_depend>ros2_control_cmake</build_depend>
 
+  <depend>ament_index_cpp</depend>
   <depend>backward_ros</depend>
   <depend>control_msgs</depend>
   <depend>joint_limits</depend>
+  <depend>libxml2</depend>
   <depend>lifecycle_msgs</depend>
   <depend>pal_statistics</depend>
   <depend>pluginlib</depend>
@@ -31,8 +33,6 @@
   <exec_depend>sdformat_urdf</exec_depend>
 
   <test_depend>ament_cmake_gmock</test_depend>
-  <test_depend>ament_index_cpp</test_depend>
-  <test_depend>libxml2</test_depend>
   <test_depend>ros2_control_test_assets</test_depend>
 
   <export>
