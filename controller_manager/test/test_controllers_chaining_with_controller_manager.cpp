@@ -2284,6 +2284,81 @@ TEST_P(
   EXPECT_EQ(independent_order, independent);
 }
 
+TEST_P(
+  TestControllerChainingWithControllerManager,
+  test_chained_controllers_activation_with_unconfigured_following_controller)
+{
+  static constexpr char PRECEDING[] = "chain_preceding_ctrl";
+  static constexpr char FOLLOWING[] = "chain_following_ctrl";
+  auto preceding = std::make_shared<TestableTestChainableController>();
+  auto following = std::make_shared<TestableTestChainableController>();
+
+  // PRECEDING commands FOLLOWING's reference interface; FOLLOWING also exports a state interface.
+  preceding->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     {std::string(FOLLOWING) + "/reference"}});
+  preceding->set_reference_interface_names({"reference"});
+  following->set_reference_interface_names({"reference"});
+  following->set_exported_state_interface_names({"state"});
+
+  cm_->add_controller(following, FOLLOWING, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(preceding, PRECEDING, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  // Configure only PRECEDING so FOLLOWING remains unconfigured.
+  EXPECT_EQ(controller_interface::return_type::OK, cm_->configure_controller(PRECEDING));
+
+  const auto expected_return =
+    (GetParam().strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT)
+      ? controller_interface::return_type::ERROR
+      : controller_interface::return_type::OK;
+  const std::string expected_message =
+    (GetParam().strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT)
+      ? "Controller with name 'chain_following_ctrl' is in 'unconfigured' state. The controller "
+        "needs to be configured to be in 'inactive' state before it can be checked and activated."
+      : "After checking the controllers, no controllers need to be activated or deactivated.";
+
+  // Case 1: FOLLOWING has never been configured; activating [PRECEDING, FOLLOWING] must not crash
+  // and must match the result of [FOLLOWING, PRECEDING].
+  std::string message;
+  EXPECT_EQ(
+    expected_return,
+    cm_->switch_controller_cb(
+      {PRECEDING, FOLLOWING}, {}, GetParam().strictness, true, rclcpp::Duration(0, 0), message));
+  EXPECT_EQ(message, expected_message);
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, preceding->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED, following->get_lifecycle_state().id());
+
+  message.clear();
+  EXPECT_EQ(
+    expected_return,
+    cm_->switch_controller_cb(
+      {FOLLOWING, PRECEDING}, {}, GetParam().strictness, true, rclcpp::Duration(0, 0), message));
+  EXPECT_EQ(message, expected_message);
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, preceding->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED, following->get_lifecycle_state().id());
+
+  // Case 2: FOLLOWING was configured and then cleaned up back to unconfigured.
+  EXPECT_EQ(controller_interface::return_type::OK, cm_->configure_controller(FOLLOWING));
+  EXPECT_EQ(controller_interface::return_type::OK, cm_->cleanup_controller(FOLLOWING));
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED, following->get_lifecycle_state().id());
+
+  message.clear();
+  EXPECT_EQ(
+    expected_return,
+    cm_->switch_controller_cb(
+      {PRECEDING, FOLLOWING}, {}, GetParam().strictness, true, rclcpp::Duration(0, 0), message));
+  EXPECT_EQ(message, expected_message);
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, preceding->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED, following->get_lifecycle_state().id());
+}
+
 INSTANTIATE_TEST_SUITE_P(
   test_strict_best_effort, TestControllerChainingWithControllerManager,
   testing::Values(strict, best_effort));

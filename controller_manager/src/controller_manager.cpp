@@ -4038,6 +4038,27 @@ controller_interface::return_type ControllerManager::check_following_controllers
         return controller_interface::return_type::ERROR;
       }
     }
+    // check if following controller is unconfigured or not inactive
+    else if (is_controller_unconfigured(*following_ctrl_it->c))
+    {
+      message = fmt::format(
+        FMT_COMPILE(
+          "Controller with name '{}' is in 'unconfigured' state. The controller needs to be "
+          "configured to be in 'inactive' state before it can be checked and activated."),
+        following_ctrl_it->info.name);
+      RCLCPP_WARN(get_logger(), "%s", message.c_str());
+      return controller_interface::return_type::ERROR;
+    }
+    else if (!is_controller_inactive(following_ctrl_it->c))
+    {
+      message = fmt::format(
+        FMT_COMPILE(
+          "Controller with name '{}' is not in 'inactive' state. The controller needs to be in "
+          "'inactive' state before it can be checked and activated."),
+        following_ctrl_it->info.name);
+      RCLCPP_WARN(get_logger(), "%s", message.c_str());
+      return controller_interface::return_type::ERROR;
+    }
     // check if following controller will not be activated
     else if (
       std::find(
