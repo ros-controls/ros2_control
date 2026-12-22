@@ -101,7 +101,8 @@ Similarly, interfaces are identified by name rather than by C++ type.
 Any robot can therefore define its own interfaces without framework changes, but a misspelled or missing interface is no longer caught by the compiler.
 The framework instead checks, when a controller is activated, that every interface it requests exists and is available.
 To keep this model expressive, later releases added *controller chaining*, where controllers export reference interfaces that other controllers command, so complex controllers can be built from simple ones; individual update rates for controllers and hardware components; asynchronous execution for slow optimization-based controllers or hardware with blocking communication; joint limiters; and built-in introspection of the control loop.
-For error handling, a hardware component that fails to read or write is moved to its error state and the controllers using it are deactivated, while a controller whose update fails deactivates its whole chain and configurable fallback controllers take over its command interfaces.
+For error handling, the controllers using a hardware component that fails to read or write are deactivated, and the component processes the error in its error callback, after which it is unconfigured and can be configured again, or finalized if the error handling fails.
+A controller whose update fails deactivates its whole chain, after which the controller manager tries to activate the configured fallback controllers in its place.
 
 # Research impact statement
 
