@@ -111,6 +111,8 @@ protected:
    *
    * Called in the controller manager service thread before accepting a controller switch. Return
    * false to reject a switch when the claimed reference interfaces are not supported together.
+   * This screens the proposed switch plan before execution; it does not re-validate surviving
+   * claims if another controller later fails during lifecycle activation in BEST_EFFORT mode.
    *
    * @param[in] claimed_reference_interfaces Full names of this controller's reference interfaces
    * that will be claimed after the switch.

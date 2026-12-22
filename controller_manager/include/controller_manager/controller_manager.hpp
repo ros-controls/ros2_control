@@ -812,6 +812,9 @@ private:
     std::vector<std::string> from_chained_mode_request;
     std::vector<std::string> activate_command_interface_request;
     std::vector<std::string> deactivate_command_interface_request;
+    std::vector<std::string> provisionally_available_state_exports;
+    std::vector<std::string> provisionally_available_ref_exports;
+    std::unordered_map<std::string, std::vector<std::string>> activated_command_interfaces;
   };
 
   SwitchParams switch_params_;

@@ -359,8 +359,8 @@ void extract_command_interfaces_for_controller(
 }
 
 controller_interface::return_type evaluate_switch_result(
-  const std::unique_ptr<hardware_interface::ResourceManager> & resource_manager,
   const std::vector<std::string> & activate_list, const std::vector<std::string> & deactivate_list,
+  const std::unordered_map<std::string, std::vector<std::string>> & activated_command_interfaces,
   int strictness, rclcpp::Logger logger,
   std::vector<controller_manager::ControllerSpec> & controllers_spec, std::string & message)
 {
@@ -372,8 +372,13 @@ controller_interface::return_type evaluate_switch_result(
   {
     if (is_controller_active(controller.c))
     {
-      controller.info.claimed_interfaces =
-        get_command_interfaces_names(controller.c, resource_manager);
+      // Keep the exact snapshot of command interfaces loaned at activation time rather than
+      // recomputing from currently available interfaces (which may have grown later for ALL).
+      const auto acquired_it = activated_command_interfaces.find(controller.info.name);
+      if (acquired_it != activated_command_interfaces.end())
+      {
+        controller.info.claimed_interfaces = acquired_it->second;
+      }
     }
     else
     {
@@ -1899,6 +1904,9 @@ void ControllerManager::clear_requests()
   switch_params_.from_chained_mode_request.clear();
   switch_params_.activate_command_interface_request.clear();
   switch_params_.deactivate_command_interface_request.clear();
+  switch_params_.provisionally_available_state_exports.clear();
+  switch_params_.provisionally_available_ref_exports.clear();
+  switch_params_.activated_command_interfaces.clear();
 }
 
 controller_interface::return_type ControllerManager::switch_controller(
@@ -2485,8 +2493,8 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
 
   // update the claimed interface controller info
   auto switch_result = evaluate_switch_result(
-    resource_manager_, switch_params_.activate_request, switch_params_.deactivate_request,
-    strictness, get_logger(), to, message);
+    switch_params_.activate_request, switch_params_.deactivate_request,
+    switch_params_.activated_command_interfaces, strictness, get_logger(), to, message);
 
   // switch lists
   rt_controllers_wrapper_.switch_updated_list(guard);
@@ -2873,6 +2881,7 @@ void ControllerManager::activate_controllers(
       resource_manager_->make_controller_exported_state_interfaces_available(controller_name);
       resource_manager_->make_controller_reference_interfaces_available(controller_name);
     }
+    switch_params_.activated_command_interfaces[controller_name] = command_interface_names;
   }
   if (
     !is_successful && strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT)
@@ -4084,6 +4093,13 @@ controller_interface::return_type ControllerManager::check_following_controllers
         // if it is a chainable controller, make the reference interfaces available on preactivation
         // (This is needed when you activate a couple of chainable controller altogether)
         // make all the exported interfaces of the controller available
+        if (
+          !is_controller_active(following_ctrl_it->c) &&
+          !following_ctrl_it->c->is_in_chained_mode())
+        {
+          ros2_control::add_item(
+            switch_params_.provisionally_available_state_exports, following_ctrl_it->info.name);
+        }
         resource_manager_->make_controller_exported_state_interfaces_available(
           following_ctrl_it->info.name);
         if (
@@ -4091,6 +4107,13 @@ controller_interface::return_type ControllerManager::check_following_controllers
             controller_cmd_interfaces.begin(), controller_cmd_interfaces.end(), ctrl_itf_name) !=
           controller_cmd_interfaces.end())
         {
+          if (
+            !is_controller_active(following_ctrl_it->c) &&
+            !following_ctrl_it->c->is_in_chained_mode())
+          {
+            ros2_control::add_item(
+              switch_params_.provisionally_available_ref_exports, following_ctrl_it->info.name);
+          }
           resource_manager_->make_controller_reference_interfaces_available(
             following_ctrl_it->info.name);
           switch_params_.to_chained_mode_request.push_back(following_ctrl_it->info.name);
@@ -4186,14 +4209,44 @@ controller_interface::return_type ControllerManager::check_preceding_controllers
 controller_interface::return_type ControllerManager::check_claimed_reference_interfaces_for_switch(
   const std::vector<ControllerSpec> & controllers, int strictness, std::string & message)
 {
+  const auto find_controller = [&](const std::string & name)
+  {
+    return std::find_if(
+      controllers.begin(), controllers.end(),
+      std::bind(controller_name_compare, std::placeholders::_1, name));
+  };
+
+  const auto rollback_provisional_exports = [&](bool force_all)
+  {
+    for (const auto & name : switch_params_.provisionally_available_state_exports)
+    {
+      const auto it = find_controller(name);
+      if (
+        it != controllers.end() && !is_controller_active(it->c) && !it->c->is_in_chained_mode() &&
+        (force_all || !ros2_control::has_item(switch_params_.activate_request, name)))
+      {
+        resource_manager_->make_controller_exported_state_interfaces_unavailable(name);
+      }
+    }
+    for (const auto & name : switch_params_.provisionally_available_ref_exports)
+    {
+      const auto it = find_controller(name);
+      if (
+        it != controllers.end() && !is_controller_active(it->c) && !it->c->is_in_chained_mode() &&
+        (force_all || !ros2_control::has_item(switch_params_.activate_request, name)))
+      {
+        resource_manager_->make_controller_reference_interfaces_unavailable(name);
+      }
+    }
+  };
+
   const auto get_cmd_interfaces = [&](const ControllerSpec & ctrl, bool use_active_claimed)
   {
     if (use_active_claimed)
     {
-      const auto cmd_itf_cfg = ctrl.c->command_interface_configuration();
-      return (cmd_itf_cfg.type == controller_interface::interface_configuration_type::INDIVIDUAL)
-               ? cmd_itf_cfg.names
-               : ctrl.info.claimed_interfaces;
+      // Use the snapshot recorded at activation rather than re-querying currently available
+      // interfaces, so ALL controllers do not appear to claim interfaces exported later.
+      return ctrl.info.claimed_interfaces;
     }
     return get_command_interfaces_names(ctrl.c, resource_manager_);
   };
@@ -4218,6 +4271,8 @@ controller_interface::return_type ControllerManager::check_claimed_reference_int
   }
 
   std::unordered_map<std::string, std::vector<std::string>> after_refs;
+  bool policy_rejected = false;
+  std::string last_rejection_message;
   while (true)
   {
     after_refs.clear();
@@ -4283,7 +4338,45 @@ controller_interface::return_type ControllerManager::check_claimed_reference_int
         continue;
       }
 
-      if (ctrl.c->check_claimed_reference_interfaces(after_it->second))
+      bool accepted = false;
+      try
+      {
+        accepted = ctrl.c->check_claimed_reference_interfaces(after_it->second);
+      }
+      catch (const std::exception & e)
+      {
+        message = fmt::format(
+          FMT_COMPILE(
+            "Chainable controller '{}' threw an exception while checking claimed reference "
+            "interfaces: {}"),
+          ctrl.info.name, e.what());
+        RCLCPP_ERROR(get_logger(), "%s", message.c_str());
+        rollback_provisional_exports(true);
+        clear_requests();
+        if (!params_->handle_exceptions)
+        {
+          throw;
+        }
+        return controller_interface::return_type::ERROR;
+      }
+      catch (...)
+      {
+        message = fmt::format(
+          FMT_COMPILE(
+            "Chainable controller '{}' threw an unknown exception while checking claimed reference "
+            "interfaces."),
+          ctrl.info.name);
+        RCLCPP_ERROR(get_logger(), "%s", message.c_str());
+        rollback_provisional_exports(true);
+        clear_requests();
+        if (!params_->handle_exceptions)
+        {
+          throw;
+        }
+        return controller_interface::return_type::ERROR;
+      }
+
+      if (accepted)
       {
         continue;
       }
@@ -4296,22 +4389,13 @@ controller_interface::return_type ControllerManager::check_claimed_reference_int
       if (strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT)
       {
         RCLCPP_ERROR(get_logger(), "Aborting, no controller is switched! (::STRICT switch)");
-        for (const auto & chained_name : switch_params_.to_chained_mode_request)
-        {
-          auto chained_it = std::find_if(
-            controllers.begin(), controllers.end(),
-            std::bind(controller_name_compare, std::placeholders::_1, chained_name));
-          if (
-            chained_it != controllers.end() && !is_controller_active(chained_it->c) &&
-            !chained_it->c->is_in_chained_mode())
-          {
-            resource_manager_->make_controller_exported_state_interfaces_unavailable(chained_name);
-            resource_manager_->make_controller_reference_interfaces_unavailable(chained_name);
-          }
-        }
+        rollback_provisional_exports(true);
         clear_requests();
         return controller_interface::return_type::ERROR;
       }
+
+      policy_rejected = true;
+      last_rejection_message = message;
 
       // BEST_EFFORT: drop the offending activating (or partially deactivating) preceding
       // controllers and re-evaluate until all remaining affected following controllers accept.
@@ -4336,9 +4420,7 @@ controller_interface::return_type ControllerManager::check_claimed_reference_int
           for (auto it = switch_params_.activate_request.begin();
                it != switch_params_.activate_request.end();)
           {
-            auto ctrl_it = std::find_if(
-              controllers.begin(), controllers.end(),
-              std::bind(controller_name_compare, std::placeholders::_1, *it));
+            auto ctrl_it = find_controller(*it);
             if (ctrl_it == controllers.end())
             {
               ++it;
@@ -4401,6 +4483,59 @@ controller_interface::return_type ControllerManager::check_claimed_reference_int
             claimer.c_str(), ctrl.info.name.c_str());
           std::ignore = ros2_control::remove_item(switch_params_.deactivate_request, claimer);
         }
+
+        // Retaining a preceding controller means any following controller it depends on must
+        // also stay active instead of being stopped in the same switch.
+        bool cascaded = true;
+        while (cascaded)
+        {
+          cascaded = false;
+          for (const auto & retained : controllers)
+          {
+            if (
+              !is_controller_active(retained.c) ||
+              ros2_control::has_item(switch_params_.deactivate_request, retained.info.name))
+            {
+              continue;
+            }
+            const auto cmd_itfs = retained.info.claimed_interfaces;
+            const auto state_itfs = get_state_interfaces_names(retained.c, resource_manager_);
+            auto all_itfs = cmd_itfs;
+            all_itfs.insert(all_itfs.end(), state_itfs.begin(), state_itfs.end());
+            for (const auto & itf_name : all_itfs)
+            {
+              ControllersListIterator following_ctrl_it;
+              if (!is_interface_a_chained_interface(itf_name, controllers, following_ctrl_it))
+              {
+                continue;
+              }
+              if (
+                ros2_control::has_item(
+                  switch_params_.deactivate_request, following_ctrl_it->info.name))
+              {
+                const bool is_all_cfg =
+                  (ros2_control::has_item(state_itfs, itf_name) &&
+                   retained.c->state_interface_configuration().type ==
+                     controller_interface::interface_configuration_type::ALL) ||
+                  (ros2_control::has_item(cmd_itfs, itf_name) &&
+                   retained.c->command_interface_configuration().type ==
+                     controller_interface::interface_configuration_type::ALL);
+                if (!is_all_cfg)
+                {
+                  RCLCPP_WARN(
+                    get_logger(),
+                    "Keeping following controller '%s' active because retained controller '%s' "
+                    "still depends on '%s'.",
+                    following_ctrl_it->info.name.c_str(), retained.info.name.c_str(),
+                    itf_name.c_str());
+                  std::ignore = ros2_control::remove_item(
+                    switch_params_.deactivate_request, following_ctrl_it->info.name);
+                  cascaded = true;
+                }
+              }
+            }
+          }
+        }
       }
 
       message.clear();
@@ -4436,15 +4571,8 @@ controller_interface::return_type ControllerManager::check_claimed_reference_int
     }
     else
     {
-      if (ros2_control::remove_item(switch_params_.to_chained_mode_request, ctrl.info.name))
-      {
-        if (
-          !is_controller_active(ctrl.c) && !ctrl.c->is_in_chained_mode() &&
-          !ros2_control::has_item(switch_params_.activate_request, ctrl.info.name))
-        {
-          resource_manager_->make_controller_reference_interfaces_unavailable(ctrl.info.name);
-        }
-      }
+      std::ignore =
+        ros2_control::remove_item(switch_params_.to_chained_mode_request, ctrl.info.name);
       const bool had_before_refs =
         before_refs.count(ctrl.info.name) > 0 && !before_refs.at(ctrl.info.name).empty();
       if (
@@ -4454,6 +4582,17 @@ controller_interface::return_type ControllerManager::check_claimed_reference_int
         switch_params_.from_chained_mode_request.push_back(ctrl.info.name);
       }
     }
+  }
+
+  rollback_provisional_exports(false);
+
+  if (
+    policy_rejected && switch_params_.activate_request.empty() &&
+    switch_params_.deactivate_request.empty())
+  {
+    message = last_rejection_message;
+    clear_requests();
+    return controller_interface::return_type::ERROR;
   }
 
   return controller_interface::return_type::OK;

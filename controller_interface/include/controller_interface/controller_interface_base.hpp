@@ -370,6 +370,8 @@ public:
    * that changes the reference interfaces claimed from this controller.
    *
    * @note **The method is not real-time safe and shouldn't be called in the RT control loop.**
+   * This screens the proposed switch plan before execution; it does not re-validate surviving
+   * claims if another controller later fails during lifecycle activation in BEST_EFFORT mode.
    *
    * @param[in] claimed_reference_interfaces Full names of this controller's reference interfaces
    * that will be claimed after the switch.
