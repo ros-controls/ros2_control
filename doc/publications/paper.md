@@ -116,7 +116,7 @@ Medical and assistive robots built on it include an assistive feeding system [@n
 Further applications range from mobile robots [@chicaiza2026; @abaza2025] and underwater multi-robot simulation [@agrawal2025] to autonomous manipulation at NASA [@cresta2024].
 The framework is also a subject of software-engineering research, such as runtime verification [@paltrinieri2026] and studies of bugs in ROS-based software [@chen2025bugs].
 
-![Examples of commercial robots with `ros2_control` drivers: a Universal Robots arm, the Clearpath Robotics Husky and the PAL Robotics TIAGo.\label{fig:robots}](figures/robots-collage.png)
+![Examples of commercial robots with `ros2_control` drivers: a Universal Robots arm, the Clearpath Robotics Husky mobile base, the PAL Robotics TIAGo Pro mobile manipulator and the PAL Robotics Kangaroo humanoid (TIAGo Pro and Kangaroo images © PAL Robotics).\label{fig:robots}](figures/robots-collage.png)
 
 `ros2_control` drivers exist for robots from Universal Robots, Franka Robotics, KUKA, ABB, Kinova, FANUC, Doosan, DENSO, PAL Robotics, Clearpath Robotics, ROBOTIS and others, many of them maintained by the manufacturers themselves (\autoref{fig:robots}); further robots are listed on the documentation's supported-robots page [@ros2_control_documentation].
 The simulators Gazebo, Webots [@michel2004], MuJoCo and NVIDIA Isaac Sim [@isaacsim_ros2_control] integrate with it as hardware components.
