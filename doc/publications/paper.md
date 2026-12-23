@@ -137,7 +137,8 @@ Claude Opus 5.5 (Anthropic) assisted with restructuring this paper and the liter
 
 # Conflicts of interest
 
-TODO: state conflicts of interest of all authors, or that there are none.
+<!-- TODO: all authors to confirm their current employers and any other financial interests (consulting, shares) related to ros2_control. See https://joss.readthedocs.io/en/latest/submitting.html#conflict-of-interest-policy-for-authors -->
+Sai Kishor Kothakota is employed by PAL Robotics, and Denis Štogl is affiliated with b-robotized; both companies build robots and offer services using `ros2_control`. The remaining authors declare no competing interests.
 
 # Acknowledgements
 
