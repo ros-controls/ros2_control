@@ -112,7 +112,7 @@ Nevertheless, a literature search identified about 50 works, 28 of them peer-rev
 
 In legged locomotion, the real-world deployments of MuJoCo Playground run on `ros2_control` hardware interfaces [@zakka2025].
 In manipulation, it is the basis of real-time multi-arm frameworks [@skerlj2026multipanda], compliant controllers for learning-based policies [@sanjosepro2026], whole-body control [@mronga2024], and hardware interfaces for industrial robots evaluated in research [@franceschi2026; @huber2024; @terei2024; @witucki2025].
-Researchers extend the framework itself, for example with chained reference generators [@risi2026], or analyse and improve its real-time behaviour [@langella2026].
+Researchers extend the framework itself, for example with chained reference generators [@risi2026] or an asynchronous hardware component that makes the position interface of a collaborative robot reliable [@langella2026].
 Medical and assistive robots built on it include an assistive feeding system [@nanavati2025; @gordon2024], a vascular-intervention robot [@chowdhury2025], a knee orthosis [@just2026] and a voice-commanded assistive manipulator [@pallav2026].
 Further applications range from mobile robots [@chicaiza2026; @abaza2025] and underwater multi-robot simulation [@agrawal2025] to autonomous manipulation at NASA [@cresta2024].
 The framework is also a subject of software-engineering research, such as runtime verification [@paltrinieri2026] and studies of bugs in ROS-based software [@chen2025bugs].
