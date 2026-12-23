@@ -90,9 +90,7 @@ Both hardware components and controllers follow the ROS 2 lifecycle state machin
 
 ![A mobile manipulator controlled with `ros2_control`: MoveIt 2, Nav2 and a custom application command standard controllers, which access the interfaces of independent arm, gripper and mobile-base hardware components or their simulated equivalent.\label{fig:mobile-manipulator}](figures/ros2_control_mobile_manipulator_control_arch_independent_hardware.png)
 
-\autoref{fig:mobile-manipulator} shows a typical setup.
-Motion planning in MoveIt 2 sends trajectories to the `joint_trajectory_controller`, Nav2 sends velocity commands to the `diff_drive_controller`, and broadcasters publish joint states and wrenches for visualization.
-None of these applications know whether the commands are executed by a real robot or a simulation.
+In the typical setup of \autoref{fig:mobile-manipulator}, MoveIt 2 and Nav2 command the `joint_trajectory_controller` and `diff_drive_controller` without knowing whether a real robot or a simulation executes the commands.
 
 The main design trade-off is between flexibility and real-time safety.
 Controllers and hardware exchange data through interface handles shared within the controller manager process rather than through ROS 2 messages.
@@ -102,8 +100,7 @@ Similarly, interfaces are identified by name rather than by C++ type.
 Any robot can therefore define its own interfaces without framework changes, but a misspelled or missing interface is no longer caught by the compiler.
 The framework instead checks, when a controller is activated, that every interface it requests exists and is available.
 To keep this model expressive, later releases added *controller chaining*, where controllers export reference interfaces that other controllers command, so complex controllers can be built from simple ones; individual update rates for controllers and hardware components; asynchronous execution for slow optimization-based controllers or hardware with blocking communication; joint limiters; and built-in introspection of the control loop.
-For error handling, the controllers using a hardware component that fails to read or write are deactivated, and the component processes the error in its error callback, after which it is unconfigured and can be configured again, or finalized if the error handling fails.
-A controller whose update fails deactivates its whole chain, after which the controller manager tries to activate the configured fallback controllers in its place.
+Hardware errors deactivate the affected controllers and let the component recover through its lifecycle, and a controller whose update fails deactivates its chain, after which configured fallback controllers are activated in its place.
 
 # Research impact statement
 
