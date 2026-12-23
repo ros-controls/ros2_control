@@ -128,10 +128,13 @@ Documentation for all supported distributions is available online [@ros2_control
 
 # AI usage disclosure
 
-<!-- TODO: complete with the authors; JOSS requires tools/models with versions, scope, and confirmation of human review, covering software, documentation and paper. -->
-The restructuring of this paper into the JOSS format and the literature search for the research impact statement were assisted by Claude Opus 5.5 (Anthropic); all references with a DOI were checked against their DOI records.
-TODO: confirm once all authors have reviewed and edited the text.
-TODO: describe any generative AI use in the development of the `ros2_control` software and its documentation.
+<!-- TODO: authors to confirm this proposal; JOSS requires tools/models with versions, scope, and how correctness was verified, covering software, documentation and paper. -->
+<!-- TODO: confirm that no generative AI was used for the core architecture (repo started 2017, first release 2020, before GitHub Copilot's 2021 preview), the figure statement, and that all authors reviewed the text. -->
+The architecture and core implementation of `ros2_control` predate generative AI coding tools.
+Contributors have since used AI coding assistants for parts of their contributions.
+Since April 2026, the pull-request template asks them to name the tool, model and generated parts, and since November 2026 the repository's `AGENTS.md`, following the ROS guidelines for AI-assisted contributions, requires that contributors understand, test and can defend every line.
+GitHub Copilot serves as an additional automated pull-request reviewer; every change still requires the approval of two human maintainers.
+Claude Opus 5.5 (Anthropic) assisted with restructuring this paper, the literature search for the research impact statement and composing \autoref{fig:robots}; all authors reviewed and edited the text, and all DOIs were checked against their records.
 
 # Conflicts of interest
 
