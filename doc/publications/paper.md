@@ -142,8 +142,8 @@ Sai Kishor Kothakota is employed by PAL Robotics, and Denis Štogl is affiliated
 
 # Acknowledgements
 
-The authors thank the ROS and `ros2_control` communities and all contributors.
-They would like to express their gratitude to the following organizations for their continued support: PAL Robotics, PickNik Robotics, Stogl Robotics, and Bosch.
-TODO: list financial support (grants, funding agencies) and state whether the sponsors were involved in the work.
+The authors thank the ROS and `ros2_control` communities and all contributors, in particular b-robotized (formerly Stogl Robotics Consulting), AIT Austrian Institute of Technology, PAL Robotics and PickNik Robotics for their major contributions.
+Development was supported by ROSIN (ROS-Industrial Quality-Assured Robot Software Components), which received funding from the European Union's Horizon 2020 research and innovation programme under grant agreement no. 732287.
+<!-- TODO: add further grants or funding, and state whether the sponsors were involved in the work (JOSS requires this statement). -->
 
 # References
