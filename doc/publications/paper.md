@@ -133,7 +133,7 @@ The architecture and core implementation of `ros2_control` predate generative AI
 Contributors have since used AI coding assistants for parts of their contributions.
 Since April 2026, the pull-request template asks them to name the tool, model and generated parts, and since November 2026 the repository's `AGENTS.md`, following the [OSRF policy on the use of generative tools in contributions](https://osralliance.org/osrf-policy-on-the-use-of-generative-tools-in-contributions/), requires that contributors understand, test and can defend every line.
 GitHub Copilot and CodeRabbit serve as additional automated pull-request reviewers; every change still requires the approval of two human maintainers.
-Claude Opus 5.5 (Anthropic) assisted with restructuring this paper, the literature search for the research impact statement and composing \autoref{fig:robots}; all authors reviewed and edited the text, and all DOIs were checked against their records.
+Claude Opus 5.5 (Anthropic) assisted with restructuring this paper and the literature search for the research impact statement; all authors reviewed and edited the text, and all DOIs were checked against their records.
 
 # Conflicts of interest
 
