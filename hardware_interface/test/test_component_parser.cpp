@@ -55,6 +55,26 @@ TEST_F(TestComponentParser, empty_urdf_throws_error)
   ASSERT_THROW(parse_control_resources_from_urdf(empty_urdf), std::runtime_error);
 }
 
+TEST_F(TestComponentParser, document_without_root_element_throws_error)
+{
+  ASSERT_THROW(parse_control_resources_from_urdf("<?xml version=\"1.0\"?>"), std::runtime_error);
+  ASSERT_THROW(
+    parse_control_resources_from_urdf("<!-- robot description goes here -->"), std::runtime_error);
+}
+
+TEST_F(TestComponentParser, sdf_without_model_throws_error)
+{
+  const std::string sdf_without_model = R"(
+    <?xml version="1.0"?>
+    <sdf version="1.9">
+      <world name="w">
+        <model name="m"><link name="base"/></model>
+      </world>
+    </sdf>
+    )";
+  ASSERT_THROW(parse_control_resources_from_urdf(sdf_without_model), std::runtime_error);
+}
+
 TEST_F(TestComponentParser, string_robot_not_root_throws_error)
 {
   const std::string broken_xml_string =
