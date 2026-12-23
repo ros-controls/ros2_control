@@ -45,10 +45,12 @@ bibliography: paper.bib
 # Summary
 
 Robots are built from motors, sensors and grippers that each come with their own vendor-specific software interface, while the algorithms that move them, such as trajectory followers or wheel-speed controllers, are in principle independent of the hardware.
-`ros2_control` is an open-source real-time-capable C++ control framework for the Robot Operating System 2 (ROS 2) [@macenski2022] that separates these two worlds.
-Hardware vendors and researchers write a *hardware component* once for a robot or a simulator; control engineers write *controllers* once against named state and command interfaces; and a *controller manager* connects both in a real-time loop, manages their lifecycle and guarantees exclusive access to every command interface.
-As a result, the same controllers and configuration run unchanged on a simulated robot and on the real one, and higher-level software such as motion planning or navigation can command any supported robot through standard ROS 2 interfaces.
-By providing a vendor-agnostic interface between control algorithms and hardware, `ros2_control`, together with the ready-to-use controllers in `ros2_controllers` [@ros2_controllers], has become the de-facto standard control layer of the ROS 2 ecosystem. MoveIt 2 executes trajectories through its controllers, Nav2 commonly commands mobile bases through them, and many commercial robots have `ros2_control` drivers, often maintained by their manufacturers.
+`ros2_control` is an open-source C++ control framework for the Robot Operating System 2 (ROS 2) [@macenski2022], a widely used open-source software framework for robots, that separates these two worlds.
+Vendors and researchers write a driver, called a *hardware component*, once per robot or simulator; it reports measurements and accepts commands, such as joint positions or velocities, under descriptive names.
+Control engineers write *controllers* once against these names.
+A *controller manager* connects both: it runs them in a periodic loop that can meet strict timing deadlines, starts, stops and exchanges them while the robot is running, and ensures that no two controllers command the same joint at the same time.
+As a result, the same controllers and configuration run unchanged on a simulated robot and on the real one, and higher-level software, such as motion planning for robot arms or navigation for mobile robots, can command any supported robot in the same way.
+Together with the ready-to-use controllers in `ros2_controllers` [@ros2_controllers], `ros2_control` has become the de-facto standard control layer of the ROS 2 ecosystem: the motion planning framework MoveIt 2 [@moveit2] executes trajectories through its controllers, the navigation framework Nav2 [@macenski2020] commonly commands mobile bases through them, and many commercial robots have `ros2_control` drivers, often maintained by their manufacturers.
 
 # Statement of need
 
@@ -90,7 +92,7 @@ Both hardware components and controllers follow the ROS 2 lifecycle state machin
 ![A mobile manipulator controlled with `ros2_control`: MoveIt 2, Nav2 and a custom application command standard controllers, which access the interfaces of independent arm, gripper and mobile-base hardware components or their simulated equivalent.\label{fig:mobile-manipulator}](figures/ros2_control_mobile_manipulator_control_arch_independent_hardware.png)
 
 \autoref{fig:mobile-manipulator} shows a typical setup.
-Motion planning in MoveIt 2 [@moveit2] sends trajectories to the `joint_trajectory_controller`, Nav2 [@macenski2020] sends velocity commands to the `diff_drive_controller`, and broadcasters publish joint states and wrenches for visualization.
+Motion planning in MoveIt 2 sends trajectories to the `joint_trajectory_controller`, Nav2 sends velocity commands to the `diff_drive_controller`, and broadcasters publish joint states and wrenches for visualization.
 None of these applications know whether the commands are executed by a real robot or a simulation.
 
 The main design trade-off is between flexibility and real-time safety.
