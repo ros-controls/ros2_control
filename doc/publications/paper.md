@@ -119,15 +119,14 @@ The framework is also a subject of software-engineering research, such as runtim
 
 `ros2_control` drivers exist for robots from Universal Robots, Franka Robotics, KUKA, ABB, Kinova, FANUC, Doosan, DENSO, PAL Robotics, Clearpath Robotics, ROBOTIS and others, many of them maintained by the manufacturers themselves (\autoref{fig:robots}); further robots are listed on the documentation's supported-robots page [@ros2_control_documentation].
 The simulators Gazebo [@koenig2004], Webots [@michel2004], MuJoCo [@todorov2012] and NVIDIA Isaac Sim [@isaacsim_ros2_control] integrate with it as hardware components.
-After a first release for ROS 2 Dashing in early 2020, `ros2_control` has been released for every ROS 2 distribution since Foxy, and new features are released continuously into the Rolling distribution.
+`ros2_control` has been released for every ROS 2 distribution since Foxy (2020), with new features released continuously into Rolling.
 Documentation for all supported distributions is available online [@ros2_control_documentation], and a set of reference robots is maintained as tutorials and integration tests [@ros2_control_demos].
 
 # AI usage disclosure
 
 <!-- TODO: authors to confirm this proposal; JOSS requires tools/models with versions, scope, and how correctness was verified, covering software, documentation and paper. -->
 The architecture and core implementation of `ros2_control` predate generative AI coding tools.
-Contributors have since used AI coding assistants for parts of their contributions.
-Since April 2026, the pull-request template asks them to name the tool, model and generated parts, and since November 2026 the repository's `AGENTS.md`, following the [OSRF policy on the use of generative tools in contributions](https://osralliance.org/osrf-policy-on-the-use-of-generative-tools-in-contributions/), requires that contributors understand, test and can defend every line.
+Contributors who use AI coding assistants must, since April 2026, name the tool, model and generated parts in the pull-request template; since November 2026 the repository's `AGENTS.md`, following the [OSRF policy on the use of generative tools in contributions](https://osralliance.org/osrf-policy-on-the-use-of-generative-tools-in-contributions/), requires that contributors understand, test and can defend every line.
 GitHub Copilot and CodeRabbit serve as additional automated pull-request reviewers; every change still requires the approval of two human maintainers.
 Claude Opus 5.5 (Anthropic) assisted with restructuring this paper and the literature search for the research impact statement; all authors reviewed and edited the text, and all DOIs were checked against their records.
 
@@ -138,7 +137,7 @@ Sai Kishor Kothakota is employed by PAL Robotics, and Denis Štogl is affiliated
 
 # Acknowledgements
 
-The authors thank the ROS and `ros2_control` communities and all contributors, in particular b-robotized (formerly Stogl Robotics Consulting), AIT Austrian Institute of Technology, PAL Robotics and PickNik Robotics for their major contributions.
+The authors thank the ROS and `ros2_control` communities and all contributors, in particular b-robotized, AIT Austrian Institute of Technology, PAL Robotics and PickNik Robotics for their major contributions.
 Development was supported by ROSIN (ROS-Industrial Quality-Assured Robot Software Components), which received funding from the European Union's Horizon 2020 research and innovation programme under grant agreement no. 732287.
 <!-- TODO: add further grants or funding, and state whether the sponsors were involved in the work (JOSS requires this statement). -->
 
