@@ -2660,6 +2660,115 @@ TEST_F(TestGenericSystem, simple_dynamics_vel_control_modes_interfaces_with_offs
   ASSERT_EQ(3.5, j2v_c.get_optional().value());
 }
 
+TEST_F(TestGenericSystem, simple_dynamics_vel_control_modes_interfaces_with_offset_before_command)
+{
+  auto urdf = ros2_control_test_assets::urdf_head +
+              hw_sys_2dof_calc_dyn_with_velocity_control_mode_position_state_only_w_offset_ +
+              ros2_control_test_assets::urdf_tail;
+  constexpr double offset = -3.0;
+
+  TestableResourceManager rm(node_, urdf);
+  activate_components(rm, {"MockHardwareSystem"});
+
+  hardware_interface::LoanedStateInterface j1p_s = rm.claim_state_interface("joint1/position");
+  hardware_interface::LoanedStateInterface j2p_s = rm.claim_state_interface("joint2/position");
+  hardware_interface::LoanedCommandInterface j1v_c = rm.claim_command_interface("joint1/velocity");
+  hardware_interface::LoanedCommandInterface j2v_c = rm.claim_command_interface("joint2/velocity");
+
+  ASSERT_TRUE(std::isnan(j1v_c.get_optional().value()));
+  ASSERT_TRUE(std::isnan(j2v_c.get_optional().value()));
+
+  ASSERT_TRUE(rm.prepare_command_mode_switch({"joint1/velocity", "joint2/velocity"}, {}));
+  ASSERT_TRUE(rm.perform_command_mode_switch({"joint1/velocity", "joint2/velocity"}, {}));
+
+  // Uninitialized (NaN) velocity commands must not drift position by the following offset
+  for (int i = 0; i < 5; ++i)
+  {
+    ASSERT_EQ(rm.read(TIME, PERIOD).result, hardware_interface::return_type::OK);
+    EXPECT_NEAR(3.45 + offset, j1p_s.get_optional().value(), COMPARE_DELTA);
+    EXPECT_NEAR(2.78 + offset, j2p_s.get_optional().value(), COMPARE_DELTA);
+  }
+
+  ASSERT_TRUE(j1v_c.set_value(0.0));
+  ASSERT_TRUE(j2v_c.set_value(-0.5));
+  ASSERT_EQ(rm.read(TIME, PERIOD).result, hardware_interface::return_type::OK);
+  EXPECT_NEAR(3.45 + offset, j1p_s.get_optional().value(), COMPARE_DELTA);
+  EXPECT_NEAR(2.78 - 0.5 * PERIOD_SEC + offset, j2p_s.get_optional().value(), COMPARE_DELTA);
+
+  // Non-finite commands after motion must not drift or re-apply offset
+  ASSERT_TRUE(j1v_c.set_value(std::numeric_limits<double>::quiet_NaN()));
+  ASSERT_TRUE(j2v_c.set_value(std::numeric_limits<double>::infinity()));
+  const double j1p_frozen = j1p_s.get_optional().value();
+  const double j2p_frozen = j2p_s.get_optional().value();
+  for (int i = 0; i < 5; ++i)
+  {
+    ASSERT_EQ(rm.read(TIME, PERIOD).result, hardware_interface::return_type::OK);
+    EXPECT_NEAR(j1p_frozen, j1p_s.get_optional().value(), COMPARE_DELTA);
+    EXPECT_NEAR(j2p_frozen, j2p_s.get_optional().value(), COMPARE_DELTA);
+  }
+}
+
+TEST_F(TestGenericSystem, simple_dynamics_acc_control_modes_interfaces_with_offset_before_command)
+{
+  const std::string hw_acc_offset =
+    R"(
+  <ros2_control name="MockHardwareSystem" type="system">
+    <hardware>
+      <plugin>mock_components/GenericSystem</plugin>
+      <param name="position_state_following_offset">-3</param>
+      <param name="calculate_dynamics">true</param>
+    </hardware>
+    <joint name="joint1">
+      <command_interface name="acceleration"/>
+      <state_interface name="position">
+        <param name="initial_value">3.45</param>
+      </state_interface>
+      <state_interface name="velocity"/>
+      <state_interface name="acceleration"/>
+    </joint>
+    <joint name="joint2">
+      <command_interface name="acceleration"/>
+      <state_interface name="position">
+        <param name="initial_value">2.78</param>
+      </state_interface>
+    </joint>
+  </ros2_control>
+)";
+  auto urdf =
+    ros2_control_test_assets::urdf_head + hw_acc_offset + ros2_control_test_assets::urdf_tail;
+  constexpr double offset = -3.0;
+
+  TestableResourceManager rm(node_, urdf);
+  activate_components(rm, {"MockHardwareSystem"});
+
+  hardware_interface::LoanedStateInterface j1p_s = rm.claim_state_interface("joint1/position");
+  hardware_interface::LoanedStateInterface j1v_s = rm.claim_state_interface("joint1/velocity");
+  hardware_interface::LoanedStateInterface j2p_s = rm.claim_state_interface("joint2/position");
+  hardware_interface::LoanedCommandInterface j1a_c =
+    rm.claim_command_interface("joint1/acceleration");
+  hardware_interface::LoanedCommandInterface j2a_c =
+    rm.claim_command_interface("joint2/acceleration");
+
+  ASSERT_TRUE(rm.prepare_command_mode_switch({"joint1/acceleration", "joint2/acceleration"}, {}));
+  ASSERT_TRUE(rm.perform_command_mode_switch({"joint1/acceleration", "joint2/acceleration"}, {}));
+
+  for (int i = 0; i < 5; ++i)
+  {
+    ASSERT_EQ(rm.read(TIME, PERIOD).result, hardware_interface::return_type::OK);
+    EXPECT_NEAR(3.45 + offset, j1p_s.get_optional().value(), COMPARE_DELTA);
+    EXPECT_NEAR(0.0, j1v_s.get_optional().value(), COMPARE_DELTA);
+    EXPECT_NEAR(2.78 + offset, j2p_s.get_optional().value(), COMPARE_DELTA);
+  }
+
+  ASSERT_TRUE(j1a_c.set_value(2.0));
+  ASSERT_TRUE(j2a_c.set_value(std::numeric_limits<double>::infinity()));
+  ASSERT_EQ(rm.read(TIME, PERIOD).result, hardware_interface::return_type::OK);
+  EXPECT_NEAR(2.0 * PERIOD_SEC, j1v_s.get_optional().value(), COMPARE_DELTA);
+  EXPECT_NEAR(
+    3.45 + offset + (2.0 * PERIOD_SEC) * PERIOD_SEC, j1p_s.get_optional().value(), COMPARE_DELTA);
+  EXPECT_NEAR(2.78 + offset, j2p_s.get_optional().value(), COMPARE_DELTA);
+}
+
 TEST_F(TestGenericSystem, disabled_commands_flag_is_active)
 {
   auto urdf =
