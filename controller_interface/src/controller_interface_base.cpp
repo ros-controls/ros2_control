@@ -19,6 +19,7 @@
 #include <atomic>
 #include <chrono>
 #include <cmath>
+#include <cstdint>
 #include <cstdio>
 #include <exception>
 #include <functional>
@@ -37,11 +38,60 @@
 
 namespace controller_interface
 {
+namespace
+{
+enum class UpdateRateStatus
+{
+  kKeptCurrent,
+  kNegativeInvalid,
+  kCappedToCm,
+  kExactDivisor,
+  kRoundedToAchievable,
+};
+
+struct UpdateRateResolution
+{
+  unsigned int effective_rate = 0u;
+  UpdateRateStatus status = UpdateRateStatus::kKeptCurrent;
+};
+
+UpdateRateResolution resolve_effective_update_rate(
+  const int64_t requested_rate, const unsigned int cm_update_rate,
+  const unsigned int current_effective_rate)
+{
+  if (requested_rate < 0)
+  {
+    return {current_effective_rate, UpdateRateStatus::kNegativeInvalid};
+  }
+  if (cm_update_rate == 0u || requested_rate == 0)
+  {
+    return {current_effective_rate, UpdateRateStatus::kKeptCurrent};
+  }
+  if (requested_rate > static_cast<int64_t>(cm_update_rate))
+  {
+    return {cm_update_rate, UpdateRateStatus::kCappedToCm};
+  }
+
+  // 1 <= requested_rate <= cm_update_rate <= UINT_MAX is guaranteed here.
+  const auto bounded_rate = static_cast<unsigned int>(requested_rate);
+  if ((cm_update_rate % bounded_rate) == 0u)
+  {
+    return {bounded_rate, UpdateRateStatus::kExactDivisor};
+  }
+
+  const unsigned int ticks_per_controller_per_second = static_cast<unsigned int>(
+    std::round(static_cast<double>(cm_update_rate) / static_cast<double>(bounded_rate)));
+  const unsigned int achievable_hz = cm_update_rate / ticks_per_controller_per_second;
+  return {achievable_hz, UpdateRateStatus::kRoundedToAchievable};
+}
+}  // namespace
+
 struct ControllerInterfaceBase::ControllerInterfaceBaseImpl
 {
   std::shared_ptr<rclcpp_lifecycle::LifecycleNode> node_;
   std::unique_ptr<realtime_tools::AsyncFunctionHandler<return_type>> async_handler_;
   bool is_async_ = false;
+  unsigned int effective_update_rate_ = 0u;
   std::shared_ptr<controller_interface_base::ParamListener> param_listener_;
   controller_interface::ControllerInterfaceParams ctrl_itf_params_;
   std::atomic_bool skip_async_triggers_ = false;
@@ -108,6 +158,7 @@ return_type ControllerInterfaceBase::init(
         .c_str());
     impl_->ctrl_itf_params_.controller_manager_update_rate = params.update_rate;
   }
+  impl_->effective_update_rate_ = impl_->ctrl_itf_params_.controller_manager_update_rate;
 
   try
   {
@@ -219,52 +270,42 @@ return_type ControllerInterfaceBase::init(
 const rclcpp_lifecycle::State & ControllerInterfaceBase::configure()
 {
   impl_->lifecycle_id_.store(this->get_lifecycle_state().id(), std::memory_order_release);
-  auto & params = impl_->ctrl_itf_params_;
+  const auto & params = impl_->ctrl_itf_params_;
   const auto base_params = impl_->param_listener_->get_params();
   if (get_lifecycle_state().id() == lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED)
   {
     const auto update_rate = base_params.update_rate;
-    if (update_rate < 0)
+    const auto resolution = resolve_effective_update_rate(
+      update_rate, params.controller_manager_update_rate, impl_->effective_update_rate_);
+    switch (resolution.status)
     {
-      RCLCPP_ERROR(get_node()->get_logger(), "Update rate cannot be a negative value!");
-      return get_lifecycle_state();
-    }
-    if (params.update_rate != 0u && update_rate > params.update_rate)
-    {
-      RCLCPP_WARN(
-        get_node()->get_logger(), "%s",
-        fmt::format(
-          "The update rate of the controller : '{} Hz' cannot be higher than the update rate of "
-          "the controller manager : '{} Hz'. Setting it to the update rate of the controller "
-          "manager.",
-          update_rate, params.update_rate)
-          .c_str());
-    }
-    else
-    {
-      if (update_rate > 0 && params.controller_manager_update_rate > 0)
-      {
-        // Calculate the update rate corresponding the periodicity of the controller manager
-        const bool is_frequency_achievable =
-          (params.controller_manager_update_rate % static_cast<unsigned int>(update_rate)) == 0;
-        const unsigned int ticks_per_controller_per_second = static_cast<unsigned int>(std::round(
-          static_cast<double>(params.controller_manager_update_rate) /
-          static_cast<double>(update_rate)));
-        const unsigned int achievable_hz =
-          is_frequency_achievable
-            ? static_cast<unsigned int>(update_rate)
-            : params.controller_manager_update_rate / ticks_per_controller_per_second;
-
-        RCLCPP_WARN_EXPRESSION(
-          get_node()->get_logger(), !is_frequency_achievable, "%s",
+      case UpdateRateStatus::kNegativeInvalid:
+        RCLCPP_ERROR(get_node()->get_logger(), "Update rate cannot be a negative value!");
+        return get_lifecycle_state();
+      case UpdateRateStatus::kCappedToCm:
+        RCLCPP_WARN(
+          get_node()->get_logger(), "%s",
+          fmt::format(
+            "The update rate of the controller : '{} Hz' cannot be higher than the update rate of "
+            "the controller manager : '{} Hz'. Setting it to the update rate of the controller "
+            "manager.",
+            update_rate, params.controller_manager_update_rate)
+            .c_str());
+        break;
+      case UpdateRateStatus::kRoundedToAchievable:
+        RCLCPP_WARN(
+          get_node()->get_logger(), "%s",
           fmt::format(
             "The requested update rate of '{}' Hz is not achievable with the controller manager "
             "update rate of '{}' Hz. Setting it to the closest achievable frequency '{}' Hz.",
-            update_rate, params.controller_manager_update_rate, achievable_hz)
+            update_rate, params.controller_manager_update_rate, resolution.effective_rate)
             .c_str());
-        params.update_rate = achievable_hz;
-      }
+        break;
+      case UpdateRateStatus::kExactDivisor:
+      case UpdateRateStatus::kKeptCurrent:
+        break;
     }
+    impl_->effective_update_rate_ = resolution.effective_rate;
     impl_->is_async_ = base_params.is_async;
   }
   if (impl_->is_async_)
@@ -407,7 +448,7 @@ std::shared_ptr<const rclcpp_lifecycle::LifecycleNode> ControllerInterfaceBase::
 
 unsigned int ControllerInterfaceBase::get_update_rate() const
 {
-  return impl_->ctrl_itf_params_.update_rate;
+  return impl_->effective_update_rate_;
 }
 
 bool ControllerInterfaceBase::is_async() const { return impl_->is_async_; }

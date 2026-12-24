@@ -15,8 +15,12 @@
 #include "test_controller_interface.hpp"
 
 #include <chrono>
+#include <cstdarg>
+#include <cstdint>
+#include <cstdio>
 #include <future>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -26,6 +30,7 @@
 #include "lifecycle_msgs/msg/state.hpp"
 #include "rclcpp/executor_options.hpp"
 #include "rclcpp/executors/multi_threaded_executor.hpp"
+#include "rcutils/logging.h"
 
 template <class T, size_t N>
 constexpr size_t arrlen(T (&)[N])
@@ -226,6 +231,212 @@ TEST(TestableControllerInterface, setting_update_rate_in_configure)
   ASSERT_THAT(soft_limits_final.at("joint1").max_position, soft_joint_limits.max_position);
 
   executor->cancel();
+  controller.get_node()->shutdown();
+  rclcpp::shutdown();
+}
+
+namespace
+{
+class ScopedLogCapture
+{
+public:
+  ScopedLogCapture() : previous_handler_(rcutils_logging_get_output_handler())
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    active_instance_ = this;
+    rcutils_logging_set_output_handler(&ScopedLogCapture::handle_log);
+  }
+
+  ~ScopedLogCapture()
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    rcutils_logging_set_output_handler(previous_handler_);
+    if (active_instance_ == this)
+    {
+      active_instance_ = nullptr;
+    }
+  }
+
+  std::vector<std::string> take_messages()
+  {
+    std::lock_guard<std::mutex> lock(mutex_);
+    std::vector<std::string> out;
+    out.swap(messages_);
+    return out;
+  }
+
+private:
+  static void handle_log(
+    const rcutils_log_location_t * location, int severity, const char * name,
+    rcutils_time_point_value_t timestamp, const char * format, va_list * args)
+  {
+    std::string formatted;
+    if (format != nullptr && args != nullptr)
+    {
+      va_list args_copy;
+      va_copy(args_copy, *args);
+      const int size = std::vsnprintf(nullptr, 0, format, args_copy);
+      va_end(args_copy);
+      if (size > 0)
+      {
+        formatted.resize(static_cast<size_t>(size));
+        va_list args_copy2;
+        va_copy(args_copy2, *args);
+        std::vsnprintf(formatted.data(), formatted.size() + 1, format, args_copy2);
+        va_end(args_copy2);
+      }
+    }
+
+    rcutils_logging_output_handler_t prev = nullptr;
+    {
+      std::lock_guard<std::mutex> lock(mutex_);
+      if (active_instance_ != nullptr)
+      {
+        active_instance_->messages_.push_back(formatted);
+        prev = active_instance_->previous_handler_;
+      }
+    }
+    if (prev != nullptr)
+    {
+      prev(location, severity, name, timestamp, format, args);
+    }
+  }
+
+  static std::mutex mutex_;
+  static ScopedLogCapture * active_instance_;
+  rcutils_logging_output_handler_t previous_handler_;
+  std::vector<std::string> messages_;
+};
+
+std::mutex ScopedLogCapture::mutex_;
+ScopedLogCapture * ScopedLogCapture::active_instance_ = nullptr;
+}  // namespace
+
+TEST(TestableControllerInterface, raising_update_rate_after_cleanup_and_configure)
+{
+  rclcpp::init(0, nullptr);
+
+  TestableControllerInterface controller;
+  controller_interface::ControllerInterfaceParams params;
+  params.controller_name = TEST_CONTROLLER_NAME;
+  params.robot_description = "";
+  // Initialize only controller_manager_update_rate (leaving legacy params.update_rate at 0)
+  params.controller_manager_update_rate = 100;
+  params.node_namespace = "";
+  params.node_options = controller.define_custom_node_options();
+  ASSERT_EQ(controller.init(params), controller_interface::return_type::OK);
+
+  // Effective rate defaults to controller manager rate even when legacy params.update_rate is 0
+  ASSERT_EQ(controller.get_update_rate(), 100u);
+
+  ScopedLogCapture log_capture;
+
+  // Lower to 25 Hz
+  ASSERT_TRUE(
+    controller.get_node()->set_parameter(rclcpp::Parameter("update_rate", 25)).successful);
+  ASSERT_EQ(controller.configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+  ASSERT_EQ(controller.get_update_rate(), 25u);
+  (void)log_capture.take_messages();
+
+  // Cleanup and raise to 50 Hz (still below CM rate 100 Hz)
+  ASSERT_EQ(
+    controller.get_node()->cleanup().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+  ASSERT_EQ(controller.get_update_rate(), 25u);
+  ASSERT_TRUE(
+    controller.get_node()->set_parameter(rclcpp::Parameter("update_rate", 50)).successful);
+  ASSERT_EQ(controller.configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+  ASSERT_EQ(controller.get_update_rate(), 50u);
+  for (const auto & msg : log_capture.take_messages())
+  {
+    EXPECT_EQ(msg.find("cannot be higher than"), std::string::npos)
+      << "Unexpected warning: " << msg;
+  }
+
+  // Cleanup and raise back to CM rate (100 Hz)
+  ASSERT_EQ(
+    controller.get_node()->cleanup().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+  ASSERT_TRUE(
+    controller.get_node()->set_parameter(rclcpp::Parameter("update_rate", 100)).successful);
+  ASSERT_EQ(controller.configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+  ASSERT_EQ(controller.get_update_rate(), 100u);
+  for (const auto & msg : log_capture.take_messages())
+  {
+    EXPECT_EQ(msg.find("cannot be higher than"), std::string::npos)
+      << "Unexpected warning: " << msg;
+  }
+
+  // Lower to 50 Hz, cleanup, then request 200 Hz (> CM rate 100 Hz): must cap to 100 Hz and warn
+  // with CM rate '100 Hz' (not previous effective rate '50 Hz')
+  ASSERT_EQ(
+    controller.get_node()->cleanup().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+  ASSERT_TRUE(
+    controller.get_node()->set_parameter(rclcpp::Parameter("update_rate", 50)).successful);
+  ASSERT_EQ(controller.configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+  ASSERT_EQ(controller.get_update_rate(), 50u);
+  (void)log_capture.take_messages();
+
+  ASSERT_EQ(
+    controller.get_node()->cleanup().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+  ASSERT_TRUE(
+    controller.get_node()->set_parameter(rclcpp::Parameter("update_rate", 200)).successful);
+  ASSERT_EQ(controller.configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+  ASSERT_EQ(controller.get_update_rate(), 100u);
+  {
+    bool saw_expected_warning = false;
+    for (const auto & msg : log_capture.take_messages())
+    {
+      if (msg.find("cannot be higher than") != std::string::npos)
+      {
+        EXPECT_NE(msg.find("controller manager : '100 Hz'"), std::string::npos) << msg;
+        EXPECT_EQ(msg.find("controller manager : '50 Hz'"), std::string::npos) << msg;
+        saw_expected_warning = true;
+      }
+    }
+    EXPECT_TRUE(saw_expected_warning);
+  }
+
+  // Request value larger than UINT_MAX after lowering: must cap safely to CM rate (100 Hz)
+  ASSERT_EQ(
+    controller.get_node()->cleanup().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+  ASSERT_TRUE(
+    controller.get_node()->set_parameter(rclcpp::Parameter("update_rate", 50)).successful);
+  ASSERT_EQ(controller.configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+  ASSERT_EQ(controller.get_update_rate(), 50u);
+  (void)log_capture.take_messages();
+
+  ASSERT_EQ(
+    controller.get_node()->cleanup().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+  ASSERT_TRUE(
+    controller.get_node()
+      ->set_parameter(rclcpp::Parameter("update_rate", int64_t{5000000000LL}))
+      .successful);
+  ASSERT_EQ(controller.configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+  ASSERT_EQ(controller.get_update_rate(), 100u);
+  (void)log_capture.take_messages();
+
+  // Lower to 50 Hz, cleanup, then set 0: keeps current effective rate 50 Hz (#3884 contract)
+  ASSERT_EQ(
+    controller.get_node()->cleanup().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+  ASSERT_TRUE(
+    controller.get_node()->set_parameter(rclcpp::Parameter("update_rate", 50)).successful);
+  ASSERT_EQ(controller.configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+  ASSERT_EQ(controller.get_update_rate(), 50u);
+
+  ASSERT_EQ(
+    controller.get_node()->cleanup().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+  ASSERT_TRUE(
+    controller.get_node()->set_parameter(rclcpp::Parameter("update_rate", 0)).successful);
+  ASSERT_EQ(controller.configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+  ASSERT_EQ(controller.get_update_rate(), 50u);
+
+  // Negative update_rate after cleanup fails configure and preserves current effective rate (50 Hz)
+  ASSERT_EQ(
+    controller.get_node()->cleanup().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+  ASSERT_TRUE(
+    controller.get_node()->set_parameter(rclcpp::Parameter("update_rate", -10)).successful);
+  ASSERT_EQ(controller.configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED);
+  ASSERT_EQ(controller.get_update_rate(), 50u);
+
   controller.get_node()->shutdown();
   rclcpp::shutdown();
 }
