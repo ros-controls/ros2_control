@@ -12,7 +12,7 @@ All the registered variables are published over 3 topics: ``~/introspection_data
 - The ``~/introspection_data/names`` topic publishes the names of the registered variables. This topic contains the names of the variables registered. This is only published every time a variables is registered and unregistered.
 - The ``~/introspection_data/values`` topic publishes the values of the registered variables. This topic contains the values of the variables registered.
 
-The topics ``~/introspection_data/full`` and ``~/introspection_data/values`` are always published on every update cycle asynchronously, provided that there is at least one subscriber to these topics.
+The topics ``~/introspection_data/full`` and ``~/introspection_data/values`` are always published on every update cycle asynchronously, provided that there is at least one subscriber to these topics. This can be turned off, see :ref:`disabling_introspection`.
 
 The topic ``~/introspection_data/full`` can be used to integrate with your custom visualization tools or to track the variables from the command line. The topic ``~/introspection_data/names`` and ``~/introspection_data/values`` are to be used for visualization tools like `PlotJuggler <https://github.com/PlotJuggler/PlotJuggler>`_ or `RQT plot <http://wiki.ros.org/rqt_plot>`_ to visualize the data.
 
@@ -29,6 +29,22 @@ All the registered variables are published over 3 topics: ``~/statistics/full``,
 - The ``~/statistics/values`` topic publishes the values of the registered variables. This topic contains the values of the variables registered.
 
 This topic is mainly used to introspect the behaviour of the realtime loops. This is very crucial for hardware that needs to meet strict deadlines and also to understand which component of the ecosystem is consuming more time in the realtime loop.
+
+.. _disabling_introspection:
+
+Disabling the publishing
+=========================
+
+Copying the registered values in every cycle takes time in the realtime loop, and each publisher thread uses some CPU even without subscribers. On small targets, turn off what you don't need with the ``controller_manager`` parameters ``publish_introspection_data`` and ``publish_statistics``. Both are ``true`` by default and can only be set at startup.
+
+.. code-block:: yaml
+
+  controller_manager:
+    ros__parameters:
+      publish_introspection_data: false  # ~/introspection_data topics
+      publish_statistics: false          # ~/statistics topics
+
+The topics are still advertised, but nothing is published on them. The ``/diagnostics`` topic is not affected.
 
 How to introspect internal variables of controllers and hardware components
 ============================================================================
