@@ -11,6 +11,7 @@
 // WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
 // See the License for the specific language governing permissions and
 // limitations under the License.
+#include <algorithm>
 #include <chrono>
 #include <cmath>
 #include <future>
@@ -19,6 +20,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <tuple>
 #include <vector>
 
 #include "controller_manager/controller_manager.hpp"
@@ -26,6 +28,7 @@
 #include "controller_manager_msgs/srv/switch_controller.hpp"
 #include "controller_manager_test_common.hpp"
 #include "gmock/gmock.h"
+#include "hardware_interface/introspection.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
 #include "rclcpp/executor.hpp"
 #include "test_chainable_controller/test_chainable_controller.hpp"
@@ -3652,3 +3655,67 @@ TEST_F(TestControllerManagerNotHandlingExceptions, controller_configure_on_excep
     lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE,
     test_controller->get_lifecycle_state().id());
 }
+
+class TestControllerManagerPublishParameters
+: public ControllerManagerFixture<controller_manager::ControllerManager>,
+  public testing::WithParamInterface<std::tuple<bool, bool>>
+{
+public:
+  TestControllerManagerPublishParameters()
+  : ControllerManagerFixture<controller_manager::ControllerManager>(
+      ros2_control_test_assets::minimal_robot_urdf, "",
+      {rclcpp::Parameter("publish_introspection_data", std::get<0>(GetParam())),
+       rclcpp::Parameter("publish_statistics", std::get<1>(GetParam()))})
+  {
+  }
+
+  /// Number of times the real-time loop handed data over to the publisher of \p topic.
+  static double get_publish_attempts(const std::string & registry_key, const std::string & topic)
+  {
+    const auto registry = pal_statistics::getRegistry(registry_key);
+    if (!registry)
+    {
+      ADD_FAILURE() << "No registry with key " << registry_key;
+      return -1.0;
+    }
+    // createMsg() changes the data the publisher thread works on
+    registry->stopPublisherThread();
+    const auto statistics = registry->createMsg().statistics;
+    const std::string name = "topic_stats." + topic + ".publish_async_attempts";
+    const auto it = std::find_if(
+      statistics.begin(), statistics.end(),
+      [&name](const auto & statistic) { return statistic.name == name; });
+    if (it == statistics.end())
+    {
+      ADD_FAILURE() << "No statistic with name " << name;
+      return -1.0;
+    }
+    return it->value;
+  }
+};
+
+TEST_P(TestControllerManagerPublishParameters, data_is_only_published_if_enabled)
+{
+  const auto [publish_introspection_data, publish_statistics] = GetParam();
+  constexpr int cycles = 3;
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  for (int i = 0; i < cycles; ++i)
+  {
+    cm_->read(time_, period);
+    cm_->update(time_, period);
+    cm_->write(time_, period);
+  }
+
+  EXPECT_EQ(
+    get_publish_attempts(
+      hardware_interface::DEFAULT_REGISTRY_KEY, hardware_interface::DEFAULT_INTROSPECTION_TOPIC),
+    publish_introspection_data ? cycles : 0);
+  EXPECT_EQ(
+    get_publish_attempts(
+      hardware_interface::CM_STATISTICS_KEY, hardware_interface::CM_STATISTICS_TOPIC),
+    publish_statistics ? cycles : 0);
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  publish_parameters, TestControllerManagerPublishParameters,
+  testing::Combine(testing::Bool(), testing::Bool()));

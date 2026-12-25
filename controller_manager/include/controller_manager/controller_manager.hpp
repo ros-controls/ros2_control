@@ -594,6 +594,9 @@ private:
   std::shared_ptr<controller_manager::Params> params_;
   /// Lock-free snapshot of the overrun warning setting used by the real-time loop.
   std::atomic_bool overruns_print_warnings_{true};
+  // Copies of read-only parameters, as params_ can be rewritten while the real-time loop runs
+  bool publish_introspection_data_ = true;
+  bool publish_statistics_ = true;
   diagnostic_updater::Updater diagnostics_updater_;
 
   std::shared_ptr<rclcpp::Executor> executor_;

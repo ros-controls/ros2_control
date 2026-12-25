@@ -23,6 +23,20 @@ controller_manager:
     description: "If true, the controller manager will catch exceptions thrown during the different operations of controllers and hardware components. If false, exceptions will propagate up and will cause the controller manager to crash.",
   }
 
+  publish_introspection_data: {
+    type: bool,
+    default_value: true,
+    read_only: true,
+    description: "If true, the registered variables, e.g., all state and command interfaces, are published on the ``~/introspection_data`` topics. If false, nothing is published on them, which saves the time to copy the values in every cycle of the real-time loop and the CPU usage of the publisher thread.",
+  }
+
+  publish_statistics: {
+    type: bool,
+    default_value: true,
+    read_only: true,
+    description: "If true, the execution time and periodicity statistics of the controller manager, controllers and hardware components are published on the ``~/statistics`` topics. If false, nothing is published on them, which saves the time to copy the values in every cycle of the real-time loop and the CPU usage of the publisher thread. The ``/diagnostics`` topic is not affected.",
+  }
+
   hardware_components_initial_state:
     unconfigured: {
       type: string_array,
