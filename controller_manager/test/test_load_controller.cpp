@@ -74,17 +74,17 @@ TEST_F(TestLoadController, can_set_and_get_non_default_update_rate)
 
   // Raising update_rate back to CM rate (and above CM rate -> capped) after cleanup + configure
   ASSERT_EQ(cm_->cleanup_controller("test_controller_01"), controller_interface::return_type::OK);
-  controller_if->get_node()->set_parameter({"update_rate", 100});
+  ASSERT_TRUE(controller_if->get_node()->set_parameter({"update_rate", 100}).successful);
   ASSERT_EQ(cm_->configure_controller("test_controller_01"), controller_interface::return_type::OK);
   EXPECT_EQ(100u, controller_if->get_update_rate());
 
   ASSERT_EQ(cm_->cleanup_controller("test_controller_01"), controller_interface::return_type::OK);
-  controller_if->get_node()->set_parameter({"update_rate", 50});
+  ASSERT_TRUE(controller_if->get_node()->set_parameter({"update_rate", 50}).successful);
   ASSERT_EQ(cm_->configure_controller("test_controller_01"), controller_interface::return_type::OK);
   EXPECT_EQ(50u, controller_if->get_update_rate());
 
   ASSERT_EQ(cm_->cleanup_controller("test_controller_01"), controller_interface::return_type::OK);
-  controller_if->get_node()->set_parameter({"update_rate", 200});
+  ASSERT_TRUE(controller_if->get_node()->set_parameter({"update_rate", 200}).successful);
   ASSERT_EQ(cm_->configure_controller("test_controller_01"), controller_interface::return_type::OK);
   EXPECT_EQ(100u, controller_if->get_update_rate());
 }
