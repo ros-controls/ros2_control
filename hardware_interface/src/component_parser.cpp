@@ -1033,6 +1033,13 @@ std::vector<HardwareInfo> parse_control_resources_from_urdf(const std::string & 
   urdf::Model model;
   if (!model.initString(urdf))
   {
+    if (std::string(kSDFTag) == robot_it->Name())
+    {
+      throw std::runtime_error(
+        "Failed to parse URDF file: the robot description has an <sdf> root element, which "
+        "needs the 'sdformat_urdf' urdf_parser_plugin. Make sure sdformat_urdf is installed "
+        "and that the SDF is valid.");
+    }
     throw std::runtime_error("Failed to parse URDF file");
   }
   for (auto & hw_info : hardware_info)
