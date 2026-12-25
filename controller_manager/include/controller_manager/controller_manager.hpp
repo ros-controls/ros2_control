@@ -532,7 +532,8 @@ private:
   void activate_controllers_impl(
     const std::vector<ControllerSpec> & rt_controller_list,
     const std::vector<std::string> & controllers_to_activate, int strictness,
-    std::unordered_map<std::string, std::vector<std::string>> * acquired_command_interfaces);
+    std::unordered_map<std::string, std::vector<std::string>> * acquired_command_interfaces,
+    bool record_fallback_claims = false);
 
   void flush_pending_fallback_claims();
 
@@ -734,7 +735,7 @@ private:
   std::unique_ptr<rclcpp::PreShutdownCallbackHandle> preshutdown_cb_handle_{nullptr};
   RTControllerListWrapper rt_controllers_wrapper_;
 
-  void sync_pending_fallback_claims();
+  void sync_and_prepare_fallback_claims(const std::vector<ControllerSpec> & controllers);
   std::unordered_map<std::string, ControllerChainSpec> controller_chain_spec_;
   std::vector<std::string> ordered_controllers_names_;
   /// mutex copied from ROS1 Control, protects service callbacks
@@ -839,9 +840,121 @@ private:
   SwitchParams switch_params_;
 
   // Non-blocking handoff for command interfaces loaned during RT fallback activations.
+  // All container growth and destruction happens on the service thread; RT only writes into
+  // preallocated slots and swaps buffer pointers via try_to_lock.
+  struct FallbackClaimSlot
+  {
+    void clear_flags()
+    {
+      dirty = false;
+      overflowed = false;
+      num_command_interfaces = 0;
+    }
+
+    bool dirty{false};
+    bool overflowed{false};
+    std::string controller_name;
+    std::vector<std::string> command_interfaces;
+    size_t num_command_interfaces{0};
+  };
+
+  struct FallbackClaimBuffer
+  {
+    bool record(const std::string & controller_name, const std::vector<std::string> & interfaces)
+    {
+      for (auto & slot : slots)
+      {
+        if (slot.controller_name != controller_name)
+        {
+          continue;
+        }
+        slot.dirty = true;
+        if (interfaces.size() > slot.command_interfaces.size())
+        {
+          slot.overflowed = true;
+          slot.num_command_interfaces = 0;
+          overflowed = true;
+          return false;
+        }
+        for (size_t i = 0; i < interfaces.size(); ++i)
+        {
+          if (slot.command_interfaces[i].capacity() < interfaces[i].size())
+          {
+            slot.overflowed = true;
+            slot.num_command_interfaces = 0;
+            overflowed = true;
+            return false;
+          }
+          slot.command_interfaces[i].assign(interfaces[i]);
+        }
+        slot.overflowed = false;
+        slot.num_command_interfaces = interfaces.size();
+        return true;
+      }
+      overflowed = true;
+      return false;
+    }
+
+    bool copy_from(const FallbackClaimSlot & src)
+    {
+      for (auto & dst : slots)
+      {
+        if (dst.controller_name != src.controller_name)
+        {
+          continue;
+        }
+        dst.dirty = true;
+        if (src.overflowed || src.num_command_interfaces > dst.command_interfaces.size())
+        {
+          dst.overflowed = true;
+          dst.num_command_interfaces = 0;
+          overflowed = true;
+          return true;
+        }
+        for (size_t i = 0; i < src.num_command_interfaces; ++i)
+        {
+          if (dst.command_interfaces[i].capacity() < src.command_interfaces[i].size())
+          {
+            dst.overflowed = true;
+            dst.num_command_interfaces = 0;
+            overflowed = true;
+            return true;
+          }
+          dst.command_interfaces[i].assign(src.command_interfaces[i]);
+        }
+        dst.overflowed = false;
+        dst.num_command_interfaces = src.num_command_interfaces;
+        return true;
+      }
+      overflowed = true;
+      return true;
+    }
+
+    bool has_dirty() const
+    {
+      if (overflowed)
+      {
+        return true;
+      }
+      for (const auto & slot : slots)
+      {
+        if (slot.dirty)
+        {
+          return true;
+        }
+      }
+      return false;
+    }
+
+    std::vector<FallbackClaimSlot> slots;
+    bool overflowed{false};
+  };
+
   std::mutex fallback_claims_mutex_;
   std::atomic_bool pending_fallback_claims_dirty_{false};
-  std::unordered_map<std::string, std::vector<std::string>> pending_fallback_claims_;
+  std::atomic_bool spare_buffer_ready_{false};
+  FallbackClaimBuffer pending_fallback_claims_;
+  FallbackClaimBuffer spare_fallback_claims_;
   // Service-thread cache (protected by controllers_lock_) persisted without waiting for an RT tick.
   std::unordered_map<std::string, std::vector<std::string>> persisted_fallback_claims_;
 
@@ -877,7 +990,7 @@ private:
     std::vector<std::string> fallback_controllers_list;
     std::vector<std::string> interfaces_to_start;
     std::vector<std::string> interfaces_to_stop;
-    std::unordered_map<std::string, std::vector<std::string>> fallback_activated_interfaces;
+    FallbackClaimBuffer fallback_claim_snapshots;
     std::string concatenated_string;
   };
   RTBufferVariables rt_buffer_;

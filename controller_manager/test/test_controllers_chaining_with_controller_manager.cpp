@@ -77,6 +77,15 @@ class TestableTestChainableController : public test_chainable_controller::TestCh
   FRIEND_TEST(
     TestControllerChainingWithControllerManager,
     test_check_claimed_reference_interfaces_persists_fallback_activation_claims);
+  FRIEND_TEST(
+    TestControllerChainingWithControllerManager,
+    test_check_claimed_reference_interfaces_rolls_back_exports_on_asap_timeout);
+  FRIEND_TEST(
+    TestControllerChainingWithControllerManager,
+    test_check_claimed_reference_interfaces_rolls_back_exports_on_non_asap_timeout);
+  FRIEND_TEST(
+    TestControllerChainingWithControllerManager,
+    test_check_claimed_reference_interfaces_rolls_back_exports_on_perform_rejection);
 };
 
 class TestableControllerManager : public controller_manager::ControllerManager
@@ -129,6 +138,15 @@ class TestableControllerManager : public controller_manager::ControllerManager
   FRIEND_TEST(
     TestControllerChainingWithControllerManager,
     test_check_claimed_reference_interfaces_persists_fallback_activation_claims);
+  FRIEND_TEST(
+    TestControllerChainingWithControllerManager,
+    test_check_claimed_reference_interfaces_rolls_back_exports_on_asap_timeout);
+  FRIEND_TEST(
+    TestControllerChainingWithControllerManager,
+    test_check_claimed_reference_interfaces_rolls_back_exports_on_non_asap_timeout);
+  FRIEND_TEST(
+    TestControllerChainingWithControllerManager,
+    test_check_claimed_reference_interfaces_rolls_back_exports_on_perform_rejection);
 
 public:
   TestableControllerManager(
@@ -2905,6 +2923,136 @@ TEST_P(
   EXPECT_THAT(
     following->last_checked_reference_interfaces_,
     ::testing::ElementsAre(std::string(FOLLOWING) + "/velocity"));
+}
+
+TEST_P(
+  TestControllerChainingWithControllerManager,
+  test_check_claimed_reference_interfaces_rolls_back_exports_on_asap_timeout)
+{
+  static constexpr char FOLLOWING[] = "following_asap_timeout";
+  static constexpr char PRECEDING[] = "preceding_asap_timeout";
+
+  auto following = std::make_shared<TestableTestChainableController>();
+  auto preceding = std::make_shared<test_controller::TestController>();
+  following->set_reference_interface_names({"position"});
+  following->set_exported_state_interface_names({"state"});
+  preceding->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     {std::string(FOLLOWING) + "/position"}});
+
+  cm_->add_controller(following, FOLLOWING, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(preceding, PRECEDING, test_controller::TEST_CONTROLLER_CLASS_NAME);
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(FOLLOWING));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(PRECEDING));
+
+  // Do not run update(), so the ASAP switch times out after provisional preflight exposure.
+  ASSERT_EQ(
+    controller_interface::return_type::ERROR, cm_->switch_controller(
+                                                {FOLLOWING, PRECEDING}, {}, GetParam().strictness,
+                                                true, rclcpp::Duration::from_nanoseconds(1)));
+
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, following->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, preceding->get_lifecycle_state().id());
+  EXPECT_FALSE(following->is_in_chained_mode());
+  EXPECT_FALSE(
+    cm_->resource_manager_->command_interface_is_available(std::string(FOLLOWING) + "/position"));
+  EXPECT_FALSE(
+    cm_->resource_manager_->state_interface_is_available(std::string(FOLLOWING) + "/state"));
+}
+
+TEST_P(
+  TestControllerChainingWithControllerManager,
+  test_check_claimed_reference_interfaces_rolls_back_exports_on_non_asap_timeout)
+{
+  static constexpr char FOLLOWING[] = "following_non_asap_timeout";
+  static constexpr char PRECEDING[] = "preceding_non_asap_timeout";
+
+  auto following = std::make_shared<TestableTestChainableController>();
+  auto preceding = std::make_shared<test_controller::TestController>();
+  following->set_reference_interface_names({"position"});
+  following->set_exported_state_interface_names({"state"});
+  preceding->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     {std::string(FOLLOWING) + "/position"}});
+
+  cm_->add_controller(following, FOLLOWING, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(preceding, PRECEDING, test_controller::TEST_CONTROLLER_CLASS_NAME);
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(FOLLOWING));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(PRECEDING));
+
+  // Do not run update(), so the non-ASAP switch times out waiting for ready_to_switch.
+  ASSERT_EQ(
+    controller_interface::return_type::ERROR, cm_->switch_controller(
+                                                {FOLLOWING, PRECEDING}, {}, GetParam().strictness,
+                                                false, rclcpp::Duration::from_nanoseconds(1)));
+
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, following->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, preceding->get_lifecycle_state().id());
+  EXPECT_FALSE(following->is_in_chained_mode());
+  EXPECT_FALSE(
+    cm_->resource_manager_->command_interface_is_available(std::string(FOLLOWING) + "/position"));
+  EXPECT_FALSE(
+    cm_->resource_manager_->state_interface_is_available(std::string(FOLLOWING) + "/state"));
+}
+
+TEST_P(
+  TestControllerChainingWithControllerManager,
+  test_check_claimed_reference_interfaces_rolls_back_exports_on_perform_rejection)
+{
+  const std::regex plugin_regex(R"((<plugin>.*?</plugin>\s*))");
+  const std::string replacement = "$1<param name=\"fail_on_perform_mode_switch\">true</param>\n";
+  const std::string failing_urdf =
+    std::regex_replace(ros2_control_test_assets::minimal_robot_urdf, plugin_regex, replacement);
+
+  auto failing_executor = std::make_shared<rclcpp::executors::SingleThreadedExecutor>();
+  auto failing_cm = std::make_shared<TestableControllerManager>(
+    failing_executor, failing_urdf, true, "failing_perform_cm", "", rclcpp::NodeOptions{});
+
+  static constexpr char FOLLOWING[] = "following_perform_reject";
+  static constexpr char PRECEDING[] = "preceding_perform_reject";
+
+  auto following = std::make_shared<TestableTestChainableController>();
+  auto preceding = std::make_shared<test_controller::TestController>();
+  following->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL, {"joint1/position"}});
+  following->set_reference_interface_names({"position"});
+  following->set_exported_state_interface_names({"state"});
+  preceding->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     {std::string(FOLLOWING) + "/position"}});
+
+  failing_cm->add_controller(
+    following, FOLLOWING, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  failing_cm->add_controller(preceding, PRECEDING, test_controller::TEST_CONTROLLER_CLASS_NAME);
+  ASSERT_EQ(controller_interface::return_type::OK, failing_cm->configure_controller(FOLLOWING));
+  ASSERT_EQ(controller_interface::return_type::OK, failing_cm->configure_controller(PRECEDING));
+
+  auto future = std::async(
+    std::launch::async,
+    [&]()
+    {
+      return failing_cm->switch_controller(
+        {FOLLOWING, PRECEDING}, {}, GetParam().strictness, true, rclcpp::Duration::from_seconds(5));
+    });
+  while (future.wait_for(std::chrono::milliseconds(10)) != std::future_status::ready)
+  {
+    failing_cm->update(time_, rclcpp::Duration::from_seconds(0.01));
+  }
+  ASSERT_EQ(controller_interface::return_type::ERROR, future.get());
+
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, following->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, preceding->get_lifecycle_state().id());
+  EXPECT_FALSE(following->is_in_chained_mode());
+  EXPECT_FALSE(failing_cm->resource_manager_->command_interface_is_available(
+    std::string(FOLLOWING) + "/position"));
+  EXPECT_FALSE(
+    failing_cm->resource_manager_->state_interface_is_available(std::string(FOLLOWING) + "/state"));
 }
 
 INSTANTIATE_TEST_SUITE_P(

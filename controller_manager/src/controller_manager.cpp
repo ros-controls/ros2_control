@@ -196,15 +196,40 @@ void controller_chain_spec_cleanup(
   ctrl_chain_spec.erase(controller);
 }
 
+/// Name claimed for @p name: its remap target if the controller remaps it, else @p name itself.
+const std::string & remapped_name(
+  const std::unordered_map<std::string, std::string> & remap, const std::string & name)
+{
+  const auto it = remap.find(name);
+  return it == remap.end() ? name : it->second;
+}
+
+/// Name the controller requested for the claimed @p handle_name; inverse of remapped_name().
+/// Unique because configure_controller() rejects duplicate claimed names.
+const std::string & requested_name(
+  const std::unordered_map<std::string, std::string> & remap, const std::string & handle_name)
+{
+  for (const auto & [requested, target] : remap)
+  {
+    if (target == handle_name)
+    {
+      return requested;
+    }
+  }
+  return handle_name;
+}
+
 /**
  * Get command interface names based on the controller's command interface configuration.
- * returns a vector of command interface names.
+ * returns a vector of command interface names, with the controller's remapping applied.
  */
 std::vector<std::string> get_command_interfaces_names(
   controller_interface::ControllerInterfaceBaseSharedPtr controller,
   const std::unique_ptr<hardware_interface::ResourceManager> & resource_manager)
 {
   auto command_interface_config = controller->command_interface_configuration();
+  // ALL and REGEX select existing names, so configure_controller() rejects a remap for them
+  const auto & remap = controller->get_command_interfaces_remap();
   std::vector<std::string> command_interface_names = {};
   if (command_interface_config.type == controller_interface::interface_configuration_type::ALL)
   {
@@ -213,7 +238,11 @@ std::vector<std::string> get_command_interfaces_names(
   else if (
     command_interface_config.type == controller_interface::interface_configuration_type::INDIVIDUAL)
   {
-    return command_interface_config.names;
+    command_interface_names.reserve(command_interface_config.names.size());
+    for (const auto & name : command_interface_config.names)
+    {
+      command_interface_names.push_back(remapped_name(remap, name));
+    }
   }
   else if (
     command_interface_config.type ==
@@ -222,10 +251,11 @@ std::vector<std::string> get_command_interfaces_names(
     auto available_interfaces = resource_manager->available_command_interfaces();
     for (const auto & name : command_interface_config.names)
     {
-      auto it = std::find(available_interfaces.begin(), available_interfaces.end(), name);
+      const auto & target = remapped_name(remap, name);
+      auto it = std::find(available_interfaces.begin(), available_interfaces.end(), target);
       if (it != available_interfaces.end())
       {
-        command_interface_names.push_back(name);
+        command_interface_names.push_back(target);
       }
     }
   }
@@ -251,13 +281,15 @@ std::vector<std::string> get_command_interfaces_names(
 
 /**
  * Get state interface names based on the controller's state interface configuration.
- * returns a vector of state interface names.
+ * returns a vector of state interface names, with the controller's remapping applied.
  */
 std::vector<std::string> get_state_interfaces_names(
   controller_interface::ControllerInterfaceBaseSharedPtr controller,
   const std::unique_ptr<hardware_interface::ResourceManager> & resource_manager)
 {
   auto state_interface_config = controller->state_interface_configuration();
+  // ALL and REGEX select existing names, so configure_controller() rejects a remap for them
+  const auto & remap = controller->get_state_interfaces_remap();
   std::vector<std::string> state_interface_names = {};
   if (state_interface_config.type == controller_interface::interface_configuration_type::ALL)
   {
@@ -266,7 +298,11 @@ std::vector<std::string> get_state_interfaces_names(
   else if (
     state_interface_config.type == controller_interface::interface_configuration_type::INDIVIDUAL)
   {
-    return state_interface_config.names;
+    state_interface_names.reserve(state_interface_config.names.size());
+    for (const auto & name : state_interface_config.names)
+    {
+      state_interface_names.push_back(remapped_name(remap, name));
+    }
   }
   else if (
     state_interface_config.type ==
@@ -275,10 +311,11 @@ std::vector<std::string> get_state_interfaces_names(
     auto available_interfaces = resource_manager->available_state_interfaces();
     for (const auto & name : state_interface_config.names)
     {
-      auto it = std::find(available_interfaces.begin(), available_interfaces.end(), name);
+      const auto & target = remapped_name(remap, name);
+      auto it = std::find(available_interfaces.begin(), available_interfaces.end(), target);
       if (it != available_interfaces.end())
       {
-        state_interface_names.push_back(name);
+        state_interface_names.push_back(target);
       }
     }
   }
@@ -1737,6 +1774,68 @@ controller_interface::return_type ControllerManager::configure_controller(
     return controller_interface::return_type::ERROR;
   }
 
+  // A remap renames explicitly requested names; ALL and REGEX only select existing interfaces.
+  // Every remapped name must be requested, else the loan of a directly requested target would be
+  // reported under the remapped name.
+  const auto is_remap_valid = [&](
+                                const controller_interface::InterfaceConfiguration & cfg,
+                                const std::unordered_map<std::string, std::string> & remap,
+                                const char * kind)
+  {
+    if (remap.empty())
+    {
+      return true;
+    }
+    if (
+      cfg.type == controller_interface::interface_configuration_type::ALL ||
+      cfg.type == controller_interface::interface_configuration_type::REGEX)
+    {
+      RCLCPP_ERROR(
+        get_logger(),
+        "Controller '%s' remaps %s interfaces, but remapping is only supported for the "
+        "INDIVIDUAL and INDIVIDUAL_BEST_EFFORT interface configuration types.",
+        controller_name.c_str(), kind);
+      return false;
+    }
+    for (const auto & [requested, target] : remap)
+    {
+      if (!ros2_control::has_item(cfg.names, requested))
+      {
+        RCLCPP_ERROR(
+          get_logger(), "Controller '%s' remaps %s interface '%s', which it does not request.",
+          controller_name.c_str(), kind, requested.c_str());
+        return false;
+      }
+    }
+    // checked on all names, as unavailable INDIVIDUAL_BEST_EFFORT names skip the later check
+    std::vector<std::string> claimed_names;
+    claimed_names.reserve(cfg.names.size());
+    for (const auto & name : cfg.names)
+    {
+      const auto & target = remapped_name(remap, name);
+      if (!ros2_control::add_item(claimed_names, target))
+      {
+        RCLCPP_ERROR(
+          get_logger(),
+          "Controller '%s' would claim %s interface '%s' more than once due to remapping.",
+          controller_name.c_str(), kind, target.c_str());
+        return false;
+      }
+    }
+    return true;
+  };
+  if (
+    !is_remap_valid(
+      controller->command_interface_configuration(), controller->get_command_interfaces_remap(),
+      "command") ||
+    !is_remap_valid(
+      controller->state_interface_configuration(), controller->get_state_interfaces_remap(),
+      "state"))
+  {
+    cleanup_controller(*found_it);
+    return controller_interface::return_type::ERROR;
+  }
+
   const auto controller_update_rate = controller->get_update_rate();
   const auto cm_update_rate = get_update_rate();
   if (controller_update_rate > cm_update_rate)
@@ -2110,9 +2209,8 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
   std::lock_guard<RTControllerListWrapper::controllers_lock_type> guard(
     rt_controllers_wrapper_.controllers_lock_);
 
-  sync_pending_fallback_claims();
-
   const std::vector<ControllerSpec> & controllers = rt_controllers_wrapper_.get_updated_list(guard);
+  sync_and_prepare_fallback_claims(controllers);
   const auto abort_switch = [&]()
   {
     rollback_provisional_exports(controllers, true);
@@ -2470,8 +2568,7 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
         FMT_COMPILE("Switch controller timed out after {} seconds!"),
         static_cast<double>(switch_params_.timeout.count()) / 1e9);
       RCLCPP_ERROR(get_logger(), "%s", message.c_str());
-      clear_requests();
-      return controller_interface::return_type::ERROR;
+      return abort_switch();
     }
   }
   else
@@ -2481,12 +2578,12 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
     {
       if (std::chrono::steady_clock::now() >= deadline)
       {
+        std::lock_guard<std::mutex> switch_params_guard(switch_params_.mutex);
         message = fmt::format(
           FMT_COMPILE("Switch controller timed out after {} seconds!"),
           static_cast<double>(switch_params_.timeout.count()) / 1e9);
         RCLCPP_ERROR(get_logger(), "%s", message.c_str());
-        clear_requests();
-        return controller_interface::return_type::ERROR;
+        return abort_switch();
       }
       // wait for the realtime loop to be ready for switching controllers
       std::this_thread::yield();
@@ -2505,6 +2602,11 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
     switch_params_.activate_request, switch_params_.deactivate_request,
     switch_params_.activated_command_interfaces, persisted_fallback_claims_, strictness,
     get_logger(), to, message);
+
+  // Undo provisional exports for any controller that remained inactive (e.g., after a
+  // perform_command_mode_switch rejection or activation failure) before swapping/clearing the
+  // controller list that `controllers` references.
+  rollback_provisional_exports(controllers, true);
 
   // switch lists
   rt_controllers_wrapper_.switch_updated_list(guard);
@@ -2736,7 +2838,8 @@ void ControllerManager::activate_controllers(
 void ControllerManager::activate_controllers_impl(
   const std::vector<ControllerSpec> & rt_controller_list,
   const std::vector<std::string> & controllers_to_activate, int strictness,
-  std::unordered_map<std::string, std::vector<std::string>> * acquired_command_interfaces)
+  std::unordered_map<std::string, std::vector<std::string>> * acquired_command_interfaces,
+  bool record_fallback_claims)
 {
   std::vector<std::string> failed_controllers_command_interfaces;
   bool is_successful = true;
@@ -2797,7 +2900,9 @@ void ControllerManager::activate_controllers_impl(
       }
       try
       {
-        command_loans.emplace_back(resource_manager_->claim_command_interface(command_interface));
+        command_loans.emplace_back(resource_manager_->claim_command_interface(
+          command_interface,
+          requested_name(controller->get_command_interfaces_remap(), command_interface)));
       }
       catch (const std::exception & e)
       {
@@ -2826,7 +2931,9 @@ void ControllerManager::activate_controllers_impl(
     {
       try
       {
-        state_loans.emplace_back(resource_manager_->claim_state_interface(state_interface));
+        state_loans.emplace_back(resource_manager_->claim_state_interface(
+          state_interface,
+          requested_name(controller->get_state_interfaces_remap(), state_interface)));
       }
       catch (const std::exception & e)
       {
@@ -2902,6 +3009,10 @@ void ControllerManager::activate_controllers_impl(
     if (acquired_command_interfaces != nullptr)
     {
       (*acquired_command_interfaces)[controller_name] = command_interface_names;
+    }
+    if (record_fallback_claims)
+    {
+      rt_buffer_.fallback_claim_snapshots.record(controller_name, command_interface_names);
     }
   }
   if (
@@ -3687,8 +3798,7 @@ controller_interface::return_type ControllerManager::update(
     {
       activate_controllers_impl(
         rt_controller_list, rt_buffer_.fallback_controllers_list,
-        controller_manager_msgs::srv::SwitchController::Request::STRICT,
-        &rt_buffer_.fallback_activated_interfaces);
+        controller_manager_msgs::srv::SwitchController::Request::STRICT, nullptr, true);
       flush_pending_fallback_claims();
     }
     // To publish the activity of the failing controllers and the fallback controllers
@@ -4233,7 +4343,9 @@ controller_interface::return_type ControllerManager::check_preceding_controllers
 
 void ControllerManager::flush_pending_fallback_claims()
 {
-  if (rt_buffer_.fallback_activated_interfaces.empty())
+  const bool has_dirty = rt_buffer_.fallback_claim_snapshots.has_dirty();
+  const bool swap_pending = spare_buffer_ready_.load(std::memory_order_acquire);
+  if (!has_dirty && !swap_pending)
   {
     return;
   }
@@ -4242,26 +4354,195 @@ void ControllerManager::flush_pending_fallback_claims()
   {
     return;
   }
-  for (auto & [name, interfaces] : rt_buffer_.fallback_activated_interfaces)
+  bool all_transferred = true;
+  if (has_dirty)
   {
-    pending_fallback_claims_[name] = std::move(interfaces);
+    if (rt_buffer_.fallback_claim_snapshots.overflowed)
+    {
+      pending_fallback_claims_.overflowed = true;
+    }
+    for (auto & rt_slot : rt_buffer_.fallback_claim_snapshots.slots)
+    {
+      if (!rt_slot.dirty)
+      {
+        continue;
+      }
+      if (!pending_fallback_claims_.copy_from(rt_slot))
+      {
+        all_transferred = false;
+        continue;
+      }
+      rt_slot.clear_flags();
+    }
+    if (all_transferred)
+    {
+      rt_buffer_.fallback_claim_snapshots.overflowed = false;
+    }
+    pending_fallback_claims_dirty_.store(true, std::memory_order_release);
   }
-  rt_buffer_.fallback_activated_interfaces.clear();
-  pending_fallback_claims_dirty_.store(true, std::memory_order_release);
+  if (all_transferred && swap_pending)
+  {
+    std::swap(rt_buffer_.fallback_claim_snapshots, spare_fallback_claims_);
+    spare_buffer_ready_.store(false, std::memory_order_release);
+  }
 }
 
-void ControllerManager::sync_pending_fallback_claims()
+void ControllerManager::sync_and_prepare_fallback_claims(
+  const std::vector<ControllerSpec> & controllers)
 {
-  if (!pending_fallback_claims_dirty_.exchange(false, std::memory_order_acquire))
-  {
-    return;
-  }
   std::lock_guard<std::mutex> lock(fallback_claims_mutex_);
-  for (auto & [name, interfaces] : pending_fallback_claims_)
+  if (pending_fallback_claims_dirty_.exchange(false, std::memory_order_acquire))
   {
-    persisted_fallback_claims_[name] = std::move(interfaces);
+    if (pending_fallback_claims_.overflowed)
+    {
+      RCLCPP_ERROR(
+        get_logger(),
+        "Preallocated fallback claim snapshot storage overflowed; some fallback claims may be "
+        "missing.");
+      pending_fallback_claims_.overflowed = false;
+    }
+    for (auto & slot : pending_fallback_claims_.slots)
+    {
+      if (!slot.dirty)
+      {
+        continue;
+      }
+      if (slot.overflowed)
+      {
+        RCLCPP_ERROR(
+          get_logger(),
+          "Fallback claim snapshot overflowed for controller '%s'; keeping previous claim data.",
+          slot.controller_name.c_str());
+      }
+      else
+      {
+        auto & dst = persisted_fallback_claims_[slot.controller_name];
+        dst.assign(
+          slot.command_interfaces.begin(),
+          slot.command_interfaces.begin() +
+            static_cast<std::ptrdiff_t>(slot.num_command_interfaces));
+      }
+      slot.clear_flags();
+    }
   }
-  pending_fallback_claims_.clear();
+
+  std::unordered_set<std::string> known_interfaces;
+  size_t max_name_len = 128;
+  const auto record_itf = [&](const std::string & itf)
+  {
+    max_name_len = std::max(max_name_len, itf.size());
+    known_interfaces.insert(itf);
+  };
+  for (const auto & itf : resource_manager_->available_command_interfaces())
+  {
+    record_itf(itf);
+  }
+  for (const auto & [_, cached_refs] : controller_chained_reference_interfaces_cache_)
+  {
+    for (const auto & itf : cached_refs)
+    {
+      record_itf(itf);
+    }
+  }
+  std::vector<size_t> per_controller_itf_counts;
+  std::vector<bool> controller_is_configured;
+  per_controller_itf_counts.reserve(controllers.size());
+  controller_is_configured.reserve(controllers.size());
+  for (const auto & ctrl : controllers)
+  {
+    max_name_len = std::max(max_name_len, ctrl.info.name.size());
+    for (const auto & itf : ctrl.info.claimed_interfaces)
+    {
+      record_itf(itf);
+    }
+    const auto state_id = ctrl.c->get_lifecycle_state().id();
+    const bool is_configured =
+      (state_id == lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE ||
+       state_id == lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE);
+    controller_is_configured.push_back(is_configured);
+    if (!is_configured)
+    {
+      per_controller_itf_counts.push_back(ctrl.info.claimed_interfaces.size());
+      continue;
+    }
+    if (ctrl.c->is_chainable())
+    {
+      for (const auto & itf :
+           resource_manager_->get_controller_reference_interface_names(ctrl.info.name))
+      {
+        record_itf(itf);
+      }
+    }
+    for (const auto & itf : get_command_interfaces_names(ctrl.c, resource_manager_))
+    {
+      record_itf(itf);
+    }
+    const auto cmd_cfg = ctrl.c->command_interface_configuration();
+    for (const auto & itf : cmd_cfg.names)
+    {
+      record_itf(itf);
+    }
+    for (const auto & [requested, target] : ctrl.c->get_command_interfaces_remap())
+    {
+      record_itf(requested);
+      record_itf(target);
+    }
+    if (
+      cmd_cfg.type == controller_interface::interface_configuration_type::INDIVIDUAL ||
+      cmd_cfg.type == controller_interface::interface_configuration_type::INDIVIDUAL_BEST_EFFORT)
+    {
+      per_controller_itf_counts.push_back(
+        std::max(cmd_cfg.names.size(), ctrl.info.claimed_interfaces.size()));
+    }
+    else if (cmd_cfg.type == controller_interface::interface_configuration_type::NONE)
+    {
+      per_controller_itf_counts.push_back(ctrl.info.claimed_interfaces.size());
+    }
+    else
+    {
+      per_controller_itf_counts.push_back(0);  // Placeholder; filled with total below.
+    }
+  }
+  const size_t total_itfs = std::max(known_interfaces.size(), size_t{16});
+  for (size_t i = 0; i < controllers.size(); ++i)
+  {
+    if (!controller_is_configured[i])
+    {
+      continue;
+    }
+    const auto type = controllers[i].c->command_interface_configuration().type;
+    if (
+      type == controller_interface::interface_configuration_type::ALL ||
+      type == controller_interface::interface_configuration_type::REGEX)
+    {
+      per_controller_itf_counts[i] = total_itfs;
+    }
+  }
+
+  const auto prepare_buffer = [&](FallbackClaimBuffer & buffer)
+  {
+    buffer.overflowed = false;
+    buffer.slots.resize(controllers.size());
+    for (size_t i = 0; i < controllers.size(); ++i)
+    {
+      auto & slot = buffer.slots[i];
+      slot.clear_flags();
+      slot.controller_name = controllers[i].info.name;
+      const size_t needed = std::max(slot.command_interfaces.size(), per_controller_itf_counts[i]);
+      slot.command_interfaces.resize(needed);
+      for (auto & itf : slot.command_interfaces)
+      {
+        if (itf.capacity() < max_name_len)
+        {
+          itf.reserve(max_name_len);
+        }
+      }
+    }
+  };
+
+  prepare_buffer(pending_fallback_claims_);
+  prepare_buffer(spare_fallback_claims_);
+  spare_buffer_ready_.store(true, std::memory_order_release);
 }
 
 void ControllerManager::rollback_provisional_exports(
@@ -4902,7 +5183,7 @@ controller_interface::return_type ControllerManager::check_for_interfaces_availa
     const auto cmd_itf_cfg = controller_it->c->command_interface_configuration();
     const auto controller_cmd_interfaces =
       (cmd_itf_cfg.type == controller_interface::interface_configuration_type::INDIVIDUAL)
-        ? cmd_itf_cfg.names
+        ? get_command_interfaces_names(controller_it->c, resource_manager_)
         : controller_it->info.claimed_interfaces;
     for (const auto & cmd_itf : controller_cmd_interfaces)
     {
