@@ -3698,12 +3698,11 @@ TEST_P(TestControllerManagerPublishParameters, data_is_only_published_if_enabled
 {
   const auto [publish_introspection_data, publish_statistics] = GetParam();
   constexpr int cycles = 3;
-  const auto period = rclcpp::Duration::from_seconds(0.01);
   for (int i = 0; i < cycles; ++i)
   {
-    cm_->read(time_, period);
-    cm_->update(time_, period);
-    cm_->write(time_, period);
+    cm_->read(time_, PERIOD);
+    cm_->update(time_, PERIOD);
+    cm_->write(time_, PERIOD);
   }
 
   EXPECT_EQ(
