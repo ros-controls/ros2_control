@@ -2,8 +2,8 @@
 Changelog for package hardware_interface_testing
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+2.55.0 (2026-12-25)
+-------------------
 * Export all symbols on Windows (humble) (`#3867 <https://github.com/ros-controls/ros2_control/issues/3867>`_)
 * Contributors: Christoph Fröhlich
 

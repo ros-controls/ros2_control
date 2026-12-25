@@ -2,8 +2,8 @@
 Changelog for package controller_manager
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+2.55.0 (2026-12-25)
+-------------------
 * [Humble] Fix race between lifecycle transitions and state queries of controllers (`#3862 <https://github.com/ros-controls/ros2_control/issues/3862>`_)
 * Export all symbols on Windows (humble) (`#3867 <https://github.com/ros-controls/ros2_control/issues/3867>`_)
 * Replace random_shuffle with shuffle. (backport `#1446 <https://github.com/ros-controls/ros2_control/issues/1446>`_) (`#3861 <https://github.com/ros-controls/ros2_control/issues/3861>`_)

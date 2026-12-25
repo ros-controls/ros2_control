@@ -2,8 +2,8 @@
 Changelog for package transmission_interface
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+2.55.0 (2026-12-25)
+-------------------
 * Export all symbols on Windows (humble) (`#3867 <https://github.com/ros-controls/ros2_control/issues/3867>`_)
 * chore: Remove unreferenced images (`#3764 <https://github.com/ros-controls/ros2_control/issues/3764>`_) (`#3766 <https://github.com/ros-controls/ros2_control/issues/3766>`_)
 * Contributors: Christoph Fröhlich, mergify[bot]
