@@ -2,6 +2,17 @@
 Changelog for package hardware_interface
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Replace DEFAULT_MUTEX macro with StatisticsMutex alias (backport `#3874 <https://github.com/ros-controls/ros2_control/issues/3874>`_) (`#3877 <https://github.com/ros-controls/ros2_control/issues/3877>`_)
+* Use stream parsing for hardware_interface floats on Apple (backport `#3485 <https://github.com/ros-controls/ros2_control/issues/3485>`_) (`#3858 <https://github.com/ros-controls/ros2_control/issues/3858>`_)
+* Fix periodicity statistics of async hardware components hiding overruns (backport `#3823 <https://github.com/ros-controls/ros2_control/issues/3823>`_) (`#3826 <https://github.com/ros-controls/ros2_control/issues/3826>`_)
+* [jazzy] Remove unused async components header (backport `#2885 <https://github.com/ros-controls/ros2_control/issues/2885>`_) (`#3803 <https://github.com/ros-controls/ros2_control/issues/3803>`_)
+* Do not call on_error() again on an already finalized hardware component (backport `#3791 <https://github.com/ros-controls/ros2_control/issues/3791>`_) (`#3792 <https://github.com/ros-controls/ros2_control/issues/3792>`_)
+* Enforce joint limits in a single pass over the limiters (`#3753 <https://github.com/ros-controls/ros2_control/issues/3753>`_) (`#3762 <https://github.com/ros-controls/ros2_control/issues/3762>`_)
+* Make the list hardware services linear in the number of interfaces (backport `#3755 <https://github.com/ros-controls/ros2_control/issues/3755>`_) (`#3760 <https://github.com/ros-controls/ros2_control/issues/3760>`_)
+* Contributors: Sai Kishor Kothakota, mergify[bot]
+
 4.50.0 (2026-11-02)
 -------------------
 * Include what you use/review (backport `#3696 <https://github.com/ros-controls/ros2_control/issues/3696>`_) (`#3704 <https://github.com/ros-controls/ros2_control/issues/3704>`_)

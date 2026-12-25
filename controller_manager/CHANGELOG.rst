@@ -2,6 +2,26 @@
 Changelog for package controller_manager
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* fix(controller_manager): fix namespace handling in check_controllers_running (backport `#3863 <https://github.com/ros-controls/ros2_control/issues/3863>`_) (`#3872 <https://github.com/ros-controls/ros2_control/issues/3872>`_)
+* Fix hardware_spawner exit status on failed state transitions (backport `#3779 <https://github.com/ros-controls/ros2_control/issues/3779>`_) (`#3909 <https://github.com/ros-controls/ros2_control/issues/3909>`_)
+* Unload controllers that fail to configure in the spawner (backport `#3899 <https://github.com/ros-controls/ros2_control/issues/3899>`_) (`#3905 <https://github.com/ros-controls/ros2_control/issues/3905>`_)
+* Fix statistics use-after-free on failed controller load (backport `#3879 <https://github.com/ros-controls/ros2_control/issues/3879>`_) (`#3900 <https://github.com/ros-controls/ros2_control/issues/3900>`_)
+* Declare controller_interface framework parameters via generate_parameter_library (backport `#3782 <https://github.com/ros-controls/ros2_control/issues/3782>`_) (`#3882 <https://github.com/ros-controls/ros2_control/issues/3882>`_)
+* Fix _USE_MATH_DEFINES typo in test_advanced_spawner (jazzy) (`#3859 <https://github.com/ros-controls/ros2_control/issues/3859>`_)
+* show an error message when a controller update failed (backport `#3822 <https://github.com/ros-controls/ros2_control/issues/3822>`_) (`#3835 <https://github.com/ros-controls/ros2_control/issues/3835>`_)
+* Avoid duplicated interfaces in REGEX interface configuration (backport `#3810 <https://github.com/ros-controls/ros2_control/issues/3810>`_) (`#3812 <https://github.com/ros-controls/ros2_control/issues/3812>`_)
+* Make --unload-on-kill ignore a second SIGINT before cleanup (`#3714 <https://github.com/ros-controls/ros2_control/issues/3714>`_) (`#3807 <https://github.com/ros-controls/ros2_control/issues/3807>`_)
+* Preserve load order for controllers without chain relationships (`#3781 <https://github.com/ros-controls/ros2_control/issues/3781>`_) (`#3783 <https://github.com/ros-controls/ros2_control/issues/3783>`_)
+* Fix stack overflow when chained controllers claim each other's interfaces (`#3699 <https://github.com/ros-controls/ros2_control/issues/3699>`_) (`#3777 <https://github.com/ros-controls/ros2_control/issues/3777>`_)
+* Resolve the clocks once per cycle in the controller manager update loop (`#3754 <https://github.com/ros-controls/ros2_control/issues/3754>`_) (`#3773 <https://github.com/ros-controls/ros2_control/issues/3773>`_)
+* chore(test_utils): Improve context cleanup in tests (`#3765 <https://github.com/ros-controls/ros2_control/issues/3765>`_) (`#3770 <https://github.com/ros-controls/ros2_control/issues/3770>`_)
+* Support nested namespace keys in controller parameter files (backport `#3719 <https://github.com/ros-controls/ros2_control/issues/3719>`_) (`#3746 <https://github.com/ros-controls/ros2_control/issues/3746>`_)
+* Make the list hardware services linear in the number of interfaces (backport `#3755 <https://github.com/ros-controls/ros2_control/issues/3755>`_) (`#3760 <https://github.com/ros-controls/ros2_control/issues/3760>`_)
+* Resolve active controllers' command interfaces once in the fallback lookup (backport `#3756 <https://github.com/ros-controls/ros2_control/issues/3756>`_) (`#3758 <https://github.com/ros-controls/ros2_control/issues/3758>`_)
+* Contributors: Christoph Fröhlich, mergify[bot]
+
 4.50.0 (2026-11-02)
 -------------------
 * refactor: replace deprecated ros2param API with native rclpy parameter clients (`#3210 <https://github.com/ros-controls/ros2_control/issues/3210>`_) (`#3742 <https://github.com/ros-controls/ros2_control/issues/3742>`_)
@@ -982,7 +1002,6 @@ Changelog for package controller_manager
 0.1.3 (2021-01-21)
 ------------------
 * Fix building on macOS with clang (`#292 <https://github.com/ros-controls/ros2_control/issues/292>`_)
-ail.com>
 * Contributors: Karsten Knese
 
 0.1.2 (2021-01-06)

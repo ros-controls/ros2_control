@@ -2,6 +2,12 @@
 Changelog for package rqt_controller_manager
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Fix rqt_controller_manager test blocking on rmw_fastrtps response wait (backport `#3889 <https://github.com/ros-controls/ros2_control/issues/3889>`_) (`#3893 <https://github.com/ros-controls/ros2_control/issues/3893>`_)
+* Make service calls of rqt_controller_manager asynchronous (backport `#3732 <https://github.com/ros-controls/ros2_control/issues/3732>`_) (`#3881 <https://github.com/ros-controls/ros2_control/issues/3881>`_)
+* Contributors: mergify[bot]
+
 4.50.0 (2026-11-02)
 -------------------
 * Deselect unreachable controller manager in rqt_controller_manager (`#3725 <https://github.com/ros-controls/ros2_control/issues/3725>`_) (`#3740 <https://github.com/ros-controls/ros2_control/issues/3740>`_)
