@@ -2,8 +2,8 @@
 Changelog for package controller_manager
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+6.15.0 (2026-12-25)
+-------------------
 * Fix deprecated non-const SharedPtr subscription callbacks (`#3934 <https://github.com/ros-controls/ros2_control/issues/3934>`_)
 * Add interface remapping for controllers through the loaned interfaces (`#3880 <https://github.com/ros-controls/ros2_control/issues/3880>`_)
 * Fix hardware_spawner exit status on failed state transitions (`#3779 <https://github.com/ros-controls/ros2_control/issues/3779>`_)

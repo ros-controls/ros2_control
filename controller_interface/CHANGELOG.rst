@@ -2,8 +2,8 @@
 Changelog for package controller_interface
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+6.15.0 (2026-12-25)
+-------------------
 * Add interface remapping for controllers through the loaned interfaces (`#3880 <https://github.com/ros-controls/ros2_control/issues/3880>`_)
 * Initialize unread IMU and pose sensor fields to NaN (`#3908 <https://github.com/ros-controls/ros2_control/issues/3908>`_)
 * Clarify that update_rate 0 keeps the current effective rate (`#3884 <https://github.com/ros-controls/ros2_control/issues/3884>`_)

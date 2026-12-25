@@ -2,8 +2,8 @@
 Changelog for package hardware_interface
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+6.15.0 (2026-12-25)
+-------------------
 * Add interface remapping for controllers through the loaned interfaces (`#3880 <https://github.com/ros-controls/ros2_control/issues/3880>`_)
 * Make sdformat_urdf a test dependency of hardware_interface (`#3839 <https://github.com/ros-controls/ros2_control/issues/3839>`_)
 * Replace DEFAULT_MUTEX macro with StatisticsMutex alias (`#3874 <https://github.com/ros-controls/ros2_control/issues/3874>`_)

@@ -2,8 +2,8 @@
 Changelog for package rqt_controller_manager
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+6.15.0 (2026-12-25)
+-------------------
 * Fix rqt_controller_manager test blocking on rmw_fastrtps response wait (`#3889 <https://github.com/ros-controls/ros2_control/issues/3889>`_)
 * Make service calls of rqt_controller_manager asynchronous (`#3732 <https://github.com/ros-controls/ros2_control/issues/3732>`_)
 * Contributors: Christoph Fröhlich
