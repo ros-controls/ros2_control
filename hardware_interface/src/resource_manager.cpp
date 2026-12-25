@@ -1659,6 +1659,12 @@ bool ResourceManager::has_active_components() const
 // CM API: Called in "update"-thread
 LoanedStateInterface ResourceManager::claim_state_interface(const std::string & key)
 {
+  return claim_state_interface(key, key);
+}
+
+LoanedStateInterface ResourceManager::claim_state_interface(
+  const std::string & key, const std::string & alias_name)
+{
   if (!state_interface_is_available(key))
   {
     throw std::runtime_error(
@@ -1666,7 +1672,7 @@ LoanedStateInterface ResourceManager::claim_state_interface(const std::string & 
   }
 
   std::lock_guard<std::recursive_mutex> guard(resource_interfaces_lock_);
-  return LoanedStateInterface(resource_storage_->state_interface_map_.at(key));
+  return LoanedStateInterface(resource_storage_->state_interface_map_.at(key), alias_name, nullptr);
 }
 
 // CM API: Called in "callback/slow"-thread
@@ -1908,6 +1914,12 @@ bool ResourceManager::command_interface_is_claimed(const std::string & key) cons
 // CM API: Called in "update"-thread
 LoanedCommandInterface ResourceManager::claim_command_interface(const std::string & key)
 {
+  return claim_command_interface(key, key);
+}
+
+LoanedCommandInterface ResourceManager::claim_command_interface(
+  const std::string & key, const std::string & alias_name)
+{
   if (!command_interface_is_available(key))
   {
     throw std::runtime_error(
@@ -1921,11 +1933,13 @@ LoanedCommandInterface ResourceManager::claim_command_interface(const std::strin
       fmt::format(FMT_COMPILE("Command interface with key '{}' is already claimed"), key));
   }
 
-  resource_storage_->claimed_command_interface_map_[key] = true;
   std::lock_guard<std::recursive_mutex> guard(resource_interfaces_lock_);
-  return LoanedCommandInterface(
-    resource_storage_->command_interface_map_.at(key),
+  // mark the claim only once the loan exists, so its deleter releases it if anything throws
+  LoanedCommandInterface loan(
+    resource_storage_->command_interface_map_.at(key), alias_name,
     std::bind(&ResourceManager::release_command_interface, this, key));
+  resource_storage_->claimed_command_interface_map_[key] = true;
+  return loan;
 }
 
 // CM API: Called in "update"-thread
