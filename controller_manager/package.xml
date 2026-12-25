@@ -32,8 +32,10 @@
   <depend>realtime_tools</depend>
   <depend>std_msgs</depend>
 
+  <!-- only for the deprecated controller_manager.test_utils, becomes a test_depend once master
+       no longer releases into Lyrical -->
+  <exec_depend>controller_manager_testing</exec_depend>
   <exec_depend>launch_ros</exec_depend>
-  <exec_depend>launch_testing_ros</exec_depend>
   <exec_depend>launch</exec_depend>
   <exec_depend>python3-filelock</exec_depend>
   <exec_depend>python3-yaml</exec_depend>

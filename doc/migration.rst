@@ -204,6 +204,31 @@ controller_manager
         ],
     )
 
+* ``controller_manager.test_utils`` is deprecated in favor of the new ``controller_manager_testing`` package (`#3819 <https://github.com/ros-controls/ros2_control/issues/3819>`__).
+  It still works, prints a ``FutureWarning`` and will be removed after Lyrical, together with ``controller_manager``'s runtime dependency on ``controller_manager_testing``.
+  From then on, ``controller_manager`` no longer installs ``launch_testing_ros``.
+  Packages whose tests use the helpers have to add
+
+  .. code-block:: xml
+
+    <test_depend>controller_manager_testing</test_depend>
+
+  to their ``package.xml`` and change
+
+  .. code-block:: python
+
+    from controller_manager.test_utils import check_controllers_running, check_node_running
+
+  to
+
+  .. code-block:: python
+
+    from controller_manager_testing.test_utils import check_controllers_running, check_node_running
+
+  Packages that import ``launch_testing_ros`` themselves, e.g., for ``WaitForTopics``, have to declare ``<test_depend>launch_testing_ros</test_depend>``.
+  If the ``list_controllers`` service cannot be reached, ``check_controllers_running`` from ``controller_manager_testing.test_utils`` raises a ``RuntimeError``,
+  as ``ServiceNotFoundError`` is defined in ``controller_manager``. ``controller_manager.test_utils`` still raises ``ServiceNotFoundError``.
+
 * The ``spawner`` now unloads a controller that fails to configure. (`#3899 <https://github.com/ros-controls/ros2_control/pull/3899>`__) To keep the previous behavior, where the
   controller stays loaded in the ``unconfigured`` state, pass ``--no-unload-on-configure-failure``:
 
@@ -345,3 +370,5 @@ hardware_interface
 * ``set_value<T>()`` on a handle now throws a ``std::runtime_error`` if ``T`` does not match the handle's data type, including ``double`` (`#3610 <https://github.com/ros-controls/ros2_control/pull/3610>`__). This error is raised at runtime, not at compile time: ``set_value(0)`` on a double interface throws because ``0`` is an ``int``; use ``set_value(0.0)``. The same applies to ``set_state`` and ``set_command`` of hardware components.
 
 * ``HANDLE_DATATYPE`` has two new alternatives, ``uint64_t`` and ``int64_t``, appended after the existing ones (`#3806 <https://github.com/ros-controls/ros2_control/issues/3806>`__). This changes the ABI of every type and function that uses it, so hardware components and controllers have to be rebuilt against the new version. Code that visits the variant with an overload for each alternative needs overloads for the two new types.
+
+* ``hardware_interface`` no longer has an ``exec_depend`` on ``sdformat_urdf`` (`#3820 <https://github.com/ros-controls/ros2_control/issues/3820>`__). Both ``hardware_interface`` and ``robot_state_publisher`` parse robot descriptions with an ``<sdf>`` root element through the ``urdf_parser_plugin`` that ``sdformat_urdf`` provides. ``gz_ros2_control`` depends on it, so Gazebo users are not affected. If you use an SDF robot description without ``gz_ros2_control``, for example on real hardware, add ``<exec_depend>sdformat_urdf</exec_depend>`` to the ``package.xml`` of your description or bringup package, or ``<test_depend>sdformat_urdf</test_depend>`` if only your tests parse SDF. Without it, ``robot_state_publisher`` fails with ``Unable to initialize urdf::model from robot description`` and ``hardware_interface`` with ``Failed to parse URDF file: the robot description has an <sdf> root element ...``.
