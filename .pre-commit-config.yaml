@@ -130,7 +130,7 @@ repos:
     hooks:
       - id: codespell
         args: ['--write-changes', '--uri-ignore-words-list=ist', '-L manuel']
-        exclude: CHANGELOG\.rst|\.(svg|pyc|drawio)$
+        exclude: CHANGELOG\.rst|doc/publications/paper\.bib|\.(svg|pyc|drawio)$
 
   - repo: https://github.com/python-jsonschema/check-jsonschema
     rev: 0.40.0
