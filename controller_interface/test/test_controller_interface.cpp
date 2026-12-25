@@ -208,6 +208,15 @@ TEST(TestableControllerInterface, setting_update_rate_in_configure)
   ASSERT_EQ(controller.get_update_rate(), 625u)
     << "It needs to be 625 as it is closest achievable rate wrt to the CM rate";
 
+  // A subsequent cleanup/configure cycle must allow the rate to increase again.
+  // The controller manager rate is unchanged at 5000 Hz, despite the previous
+  // configure having reduced the controller rate to 625 Hz.
+  res = controller.get_node()->set_parameter(rclcpp::Parameter("update_rate", 5000));
+  ASSERT_TRUE(res.successful);
+  controller.get_node()->cleanup();
+  controller.configure();
+  ASSERT_EQ(controller.get_update_rate(), 5000u);
+
   // Should stay same after multiple cleanups as it is set during initialization
   const auto hard_limits_final = controller.get_hard_joint_limits();
   const auto soft_limits_final = controller.get_soft_joint_limits();
