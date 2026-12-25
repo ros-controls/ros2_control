@@ -27,14 +27,14 @@ controller_manager:
     type: bool,
     default_value: true,
     read_only: true,
-    description: "If true, the registered variables, e.g., all state and command interfaces, are published on the ``~/introspection_data`` topics. If false, nothing is published on them, which saves the time to copy the values in every cycle of the real-time loop and the CPU usage of the publisher thread.",
+    description: "If true, the registered variables, e.g., all state and command interfaces, are published on the ``~/introspection_data`` topics. Set to false to save CPU time.",
   }
 
   publish_statistics: {
     type: bool,
     default_value: true,
     read_only: true,
-    description: "If true, the execution time and periodicity statistics of the controller manager, controllers and hardware components are published on the ``~/statistics`` topics. If false, nothing is published on them, which saves the time to copy the values in every cycle of the real-time loop and the CPU usage of the publisher thread. The ``/diagnostics`` topic is not affected.",
+    description: "If true, the execution time and periodicity statistics of the controller manager, controllers and hardware components are published on the ``~/statistics`` topics. Set to false to save CPU time. The ``/diagnostics`` topic is not affected.",
   }
 
   hardware_components_initial_state:
