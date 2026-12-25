@@ -2,6 +2,11 @@
 Changelog for package hardware_interface_testing
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Add interface remapping for controllers through the loaned interfaces (`#3880 <https://github.com/ros-controls/ros2_control/issues/3880>`_)
+* Contributors: Sai Kishor Kothakota
+
 6.14.0 (2026-11-26)
 -------------------
 * Fix periodicity statistics of async hardware components hiding overruns (`#3823 <https://github.com/ros-controls/ros2_control/issues/3823>`_)
