@@ -75,14 +75,17 @@ template <typename Container, typename T>
  * @brief Add the item to the container if it is not already in it.
  * @param vector The container to add the item to.
  * @param item The item to add.
+ * @return True if the item was added, false if it was already in the container.
  */
 template <typename T>
-void add_item(std::vector<T> & vector, const T & item)
+bool add_item(std::vector<T> & vector, const T & item)
 {
-  if (!has_item(vector, item))
+  if (has_item(vector, item))
   {
-    vector.push_back(item);
+    return false;
   }
+  vector.push_back(item);
+  return true;
 }
 
 /**
