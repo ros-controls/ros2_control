@@ -97,6 +97,10 @@ public:
 
   /// Shutdown all controllers in the controller manager.
   /**
+   * Blocks until any in-flight update() cycle and active asynchronous controller updates have
+   * finished before deactivating controllers and releasing their interfaces. Subsequent update()
+   * calls are no-ops until init_controller_manager() runs again.
+   *
    * \return true if all controllers are successfully shutdown, false otherwise.
    */
   bool shutdown_controllers();
@@ -590,6 +594,11 @@ private:
    */
   void cleanup_controller_exported_interfaces(const ControllerSpec & controller);
 
+  /**
+   * @brief Wait for a pending controller switch to execute or abort cleanly on timeout/shutdown.
+   */
+  bool wait_for_controller_switch(std::string & message);
+
   std::shared_ptr<controller_manager::ParamListener> cm_param_listener_;
   std::shared_ptr<controller_manager::Params> params_;
   /// Lock-free snapshot of the overrun warning setting used by the real-time loop.
@@ -672,6 +681,11 @@ private:
      */
     void set_on_switch_callback(std::function<void()> callback);
 
+    /// Registers pointers to shutdown and RT-activity state so wait_until_rt_not_using()
+    /// can abort cleanly without deadlock once shutdown starts and no RT cycle is active.
+    void set_shutdown_sync(
+      const std::atomic<bool> * shutting_down, const std::atomic<int> * rt_active_count);
+
     // Mutex protecting the controllers list
     // must be acquired before using any list other than the "used by rt"
     mutable controllers_lock_type controllers_lock_;
@@ -690,22 +704,24 @@ private:
 
     std::vector<ControllerSpec> controllers_lists_[2];
     /// The index of the controller list with the most updated information
-    int updated_controllers_index_ = 0;
+    std::atomic<int> updated_controllers_index_{0};
     /// The index of the controllers list being used in the real-time thread.
-    int used_by_realtime_controllers_index_ = -1;
+    std::atomic<int> used_by_realtime_controllers_index_{-1};
     /// The callback to be called when the list is switched
     std::function<void()> on_switch_callback_ = nullptr;
+    const std::atomic<bool> * is_shutting_down_ = nullptr;
+    const std::atomic<int> * rt_cycles_in_progress_ = nullptr;
   };
 
   bool use_sim_time_;
   rclcpp::Clock::SharedPtr trigger_clock_ = nullptr;
   std::unique_ptr<rclcpp::PreShutdownCallbackHandle> preshutdown_cb_handle_{nullptr};
-  /// Set once shutdown starts; read(), write(), and update() then skip execution. This keeps any
-  /// control loop (not only ros2_control_node's) safe to keep calling them during/after shutdown.
+  /// Set once shutdown starts so update() skips execution until init_controller_manager() runs
+  /// again. Keeps any control loop safe to keep calling update() during and after shutdown.
   std::atomic<bool> is_shutting_down_{false};
-  /// True while an RT update() cycle is running. Together with is_shutting_down_ it forms a
-  /// store-then-load handshake with shutdown_controllers(), hence both use seq_cst accesses.
-  std::atomic<bool> rt_update_active_{false};
+  /// Number of active RT update() calls in flight. Together with is_shutting_down_ it forms a
+  /// seq_cst store-then-load handshake with shutdown_controllers().
+  std::atomic<int> rt_cycles_in_progress_{0};
   RTControllerListWrapper rt_controllers_wrapper_;
   std::unordered_map<std::string, ControllerChainSpec> controller_chain_spec_;
   std::vector<std::string> ordered_controllers_names_;
