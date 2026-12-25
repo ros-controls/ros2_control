@@ -2,8 +2,8 @@
 Changelog for package hardware_interface_testing
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+4.51.0 (2026-12-25)
+-------------------
 * Fix periodicity statistics of async hardware components hiding overruns (backport `#3823 <https://github.com/ros-controls/ros2_control/issues/3823>`_) (`#3826 <https://github.com/ros-controls/ros2_control/issues/3826>`_)
 * Contributors: mergify[bot]
 

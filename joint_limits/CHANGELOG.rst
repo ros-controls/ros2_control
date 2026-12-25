@@ -2,8 +2,8 @@
 Changelog for package joint_limits
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+4.51.0 (2026-12-25)
+-------------------
 * Respect the velocity limit beyond a soft limit in JointSoftLimiter (backport `#3798 <https://github.com/ros-controls/ros2_control/issues/3798>`_) (`#3816 <https://github.com/ros-controls/ros2_control/issues/3816>`_)
 * Contributors: mergify[bot]
 

@@ -2,8 +2,8 @@
 Changelog for package hardware_interface
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+4.51.0 (2026-12-25)
+-------------------
 * Replace DEFAULT_MUTEX macro with StatisticsMutex alias (backport `#3874 <https://github.com/ros-controls/ros2_control/issues/3874>`_) (`#3877 <https://github.com/ros-controls/ros2_control/issues/3877>`_)
 * Use stream parsing for hardware_interface floats on Apple (backport `#3485 <https://github.com/ros-controls/ros2_control/issues/3485>`_) (`#3858 <https://github.com/ros-controls/ros2_control/issues/3858>`_)
 * Fix periodicity statistics of async hardware components hiding overruns (backport `#3823 <https://github.com/ros-controls/ros2_control/issues/3823>`_) (`#3826 <https://github.com/ros-controls/ros2_control/issues/3826>`_)

@@ -2,8 +2,8 @@
 Changelog for package controller_manager
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+4.51.0 (2026-12-25)
+-------------------
 * fix(controller_manager): fix namespace handling in check_controllers_running (backport `#3863 <https://github.com/ros-controls/ros2_control/issues/3863>`_) (`#3872 <https://github.com/ros-controls/ros2_control/issues/3872>`_)
 * Fix hardware_spawner exit status on failed state transitions (backport `#3779 <https://github.com/ros-controls/ros2_control/issues/3779>`_) (`#3909 <https://github.com/ros-controls/ros2_control/issues/3909>`_)
 * Unload controllers that fail to configure in the spawner (backport `#3899 <https://github.com/ros-controls/ros2_control/issues/3899>`_) (`#3905 <https://github.com/ros-controls/ros2_control/issues/3905>`_)

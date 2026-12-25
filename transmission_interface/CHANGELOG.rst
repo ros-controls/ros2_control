@@ -2,8 +2,8 @@
 Changelog for package transmission_interface
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+4.51.0 (2026-12-25)
+-------------------
 * chore: Remove unreferenced images (`#3764 <https://github.com/ros-controls/ros2_control/issues/3764>`_) (`#3767 <https://github.com/ros-controls/ros2_control/issues/3767>`_)
 * Contributors: mergify[bot]
 

@@ -2,8 +2,8 @@
 Changelog for package controller_interface
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
-Forthcoming
------------
+4.51.0 (2026-12-25)
+-------------------
 * Clarify that update_rate 0 keeps the current effective rate (backport `#3884 <https://github.com/ros-controls/ros2_control/issues/3884>`_) (`#3886 <https://github.com/ros-controls/ros2_control/issues/3886>`_)
 * Declare controller_interface framework parameters via generate_parameter_library (backport `#3782 <https://github.com/ros-controls/ros2_control/issues/3782>`_) (`#3882 <https://github.com/ros-controls/ros2_control/issues/3882>`_)
 * Avoid duplicated interfaces in REGEX interface configuration (backport `#3810 <https://github.com/ros-controls/ros2_control/issues/3810>`_) (`#3812 <https://github.com/ros-controls/ros2_control/issues/3812>`_)
