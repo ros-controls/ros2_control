@@ -1000,6 +1000,12 @@ std::vector<HardwareInfo> parse_control_resources_from_urdf(const std::string & 
   const tinyxml2::XMLElement * robot_it = doc.RootElement();
   const tinyxml2::XMLElement * ros2_control_it;
 
+  if (!robot_it)
+  {
+    throw std::runtime_error(
+      "the robot tag is not root element in URDF or sdf tag is not root element in SDF");
+  }
+
   if (std::string(kRobotTag) == robot_it->Name())
   {
     ros2_control_it = robot_it->FirstChildElement(kROS2ControlTag);
@@ -1008,6 +1014,10 @@ std::vector<HardwareInfo> parse_control_resources_from_urdf(const std::string & 
   {
     // find model tag in sdf tag
     const tinyxml2::XMLElement * model_it = robot_it->FirstChildElement(kModelTag);
+    if (!model_it)
+    {
+      throw std::runtime_error("no 'model' tag found in the SDF");
+    }
     ros2_control_it = model_it->FirstChildElement(kROS2ControlTag);
   }
   else
