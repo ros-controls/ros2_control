@@ -60,10 +60,34 @@ Controller Parameters
 
 The following parameters are declared by ``controller_interface`` on the node of every controller,
 independent of whether it runs synchronously or :ref:`asynchronously <running_controllers_asynchronously>`.
-``update_rate`` and ``is_async`` are read during the configure transition; ``type`` is declared read-only for documentation and validation of the parameter file only.
+``update_rate``, ``is_async`` and ``remap.*`` are read during the configure transition; ``type`` is declared read-only for documentation and validation of the parameter file only.
 
 .. generate_parameter_library_details::
   ../../controller_interface/src/controller_interface_parameters.yaml
+
+
+Remapping Controller Interfaces
+-------------------------------
+A controller can claim a different interface than the one it requests, without any change in the controller.
+For example, a controller that commands ``joint1/effort`` can drive hardware that exports ``joint1/torque``.
+Set the ``remap.command_interfaces`` and ``remap.state_interfaces`` :ref:`controller parameters <doc/ros2_control/controller_manager/doc/userdoc:controller parameters>` in the controller's namespace; they are read when the controller is configured.
+
+.. code-block:: yaml
+
+  effort_controller:
+    ros__parameters:
+      joints: ["joint1"]
+      remap:
+        command_interfaces: ["joint1/effort:=joint1/torque"]
+        state_interfaces: ["joint1/effort:=joint1/torque"]
+
+The loaned interfaces report the requested name from ``get_name()``, ``get_prefix_name()`` and ``get_interface_name()``,
+so the controller sees ``joint1/effort``. ``get_handle_name()`` returns the claimed name, here ``joint1/torque``.
+Resource conflicts and ``list_controllers`` use the claimed name.
+
+Remapping is only supported for the ``INDIVIDUAL`` and ``INDIVIDUAL_BEST_EFFORT`` interface configuration types; for ``INDIVIDUAL_BEST_EFFORT`` the availability of the target is checked.
+Configuring the controller fails if an entry is malformed (the target must be ``<prefix>/<interface>``), an interface is remapped twice, a remapped name is not requested by the controller, two requested names resolve to the same interface, or the controller uses the ``ALL`` or ``REGEX`` configuration type. Swapping two requested interfaces is allowed.
+The data type of the target is not checked; make sure it is the one the controller expects.
 
 
 Determinism
