@@ -46,15 +46,6 @@ public:
   {
     ControllerManagerFixture::SetUp();
 
-    update_timer_ = cm_->create_wall_timer(
-      std::chrono::milliseconds(10),
-      [&]()
-      {
-        cm_->read(time_, PERIOD);
-        cm_->update(time_, PERIOD);
-        cm_->write(time_, PERIOD);
-      });
-
     update_executor_ =
       std::make_shared<rclcpp::executors::MultiThreadedExecutor>(rclcpp::ExecutorOptions(), 2);
 
@@ -69,9 +60,8 @@ public:
   void TearDown() override { update_executor_->cancel(); }
 
 protected:
-  rclcpp::TimerBase::SharedPtr update_timer_;
-
-  // Using a MultiThreadedExecutor so we can call update on a separate thread from service callbacks
+  // Only spins the callbacks. The tests call update() with a ControllerManagerRunner, calling it
+  // here as well would run it from two threads at once.
   std::shared_ptr<rclcpp::Executor> update_executor_;
   std::future<void> update_executor_spin_future_;
 };
@@ -1169,15 +1159,6 @@ public:
   {
     ControllerManagerFixture::SetUp();
 
-    update_timer_ = cm_->create_wall_timer(
-      std::chrono::milliseconds(10),
-      [&]()
-      {
-        cm_->read(time_, PERIOD);
-        cm_->update(time_, PERIOD);
-        cm_->write(time_, PERIOD);
-      });
-
     update_executor_ =
       std::make_shared<rclcpp::executors::MultiThreadedExecutor>(rclcpp::ExecutorOptions(), 2);
 
@@ -1204,9 +1185,8 @@ public:
   rclcpp::TimerBase::SharedPtr robot_description_sending_timer_;
 
 protected:
-  rclcpp::TimerBase::SharedPtr update_timer_;
-
-  // Using a MultiThreadedExecutor so we can call update on a separate thread from service callbacks
+  // Only spins the callbacks. The tests call update() with a ControllerManagerRunner, calling it
+  // here as well would run it from two threads at once.
   std::shared_ptr<rclcpp::Executor> update_executor_;
   std::future<void> update_executor_spin_future_;
 };
@@ -1261,15 +1241,6 @@ public:
   {
     ControllerManagerFixture::SetUp();
 
-    update_timer_ = cm_->create_wall_timer(
-      std::chrono::milliseconds(10),
-      [&]()
-      {
-        cm_->read(time_, PERIOD);
-        cm_->update(time_, PERIOD);
-        cm_->write(time_, PERIOD);
-      });
-
     update_executor_ =
       std::make_shared<rclcpp::executors::MultiThreadedExecutor>(rclcpp::ExecutorOptions(), 2);
 
@@ -1285,9 +1256,8 @@ public:
   void TearDown() override { update_executor_->cancel(); }
 
 protected:
-  rclcpp::TimerBase::SharedPtr update_timer_;
-
-  // Using a MultiThreadedExecutor so we can call update on a separate thread from service callbacks
+  // Only spins the callbacks. The tests call update() with a ControllerManagerRunner, calling it
+  // here as well would run it from two threads at once.
   std::shared_ptr<rclcpp::Executor> update_executor_;
   std::future<void> update_executor_spin_future_;
 };

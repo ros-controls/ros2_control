@@ -2,6 +2,15 @@
 Changelog for package controller_interface
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+6.15.0 (2026-12-25)
+-------------------
+* Add interface remapping for controllers through the loaned interfaces (`#3880 <https://github.com/ros-controls/ros2_control/issues/3880>`_)
+* Initialize unread IMU and pose sensor fields to NaN (`#3908 <https://github.com/ros-controls/ros2_control/issues/3908>`_)
+* Clarify that update_rate 0 keeps the current effective rate (`#3884 <https://github.com/ros-controls/ros2_control/issues/3884>`_)
+* Apply generated descriptors to auto-declared controller framework parameters (`#3883 <https://github.com/ros-controls/ros2_control/issues/3883>`_)
+* Declare controller_interface framework parameters via generate_parameter_library (`#3782 <https://github.com/ros-controls/ros2_control/issues/3782>`_)
+* Contributors: Christoph Fröhlich, Ronit Mehta, Sai Kishor Kothakota
+
 6.14.0 (2026-11-26)
 -------------------
 * Avoid duplicated interfaces in REGEX interface configuration (`#3810 <https://github.com/ros-controls/ros2_control/issues/3810>`_)
