@@ -2298,11 +2298,33 @@ bool ResourceManager::perform_command_mode_switch(
 
   if (actuators_result && systems_result)
   {
-    // Reset the internals of the joint limiters
+    // Reset only the limiters for joints involved in this switch. Resetting every limiter makes
+    // unrelated joints seed their next command from the measured position instead of the previous
+    // command, which can create a discontinuity when a controller for another joint is activated.
+    std::unordered_set<std::string> switched_joints;
+    const auto collect_switched_joints =
+      [&switched_joints](const std::vector<std::string> & interfaces)
+    {
+      for (const auto & interface : interfaces)
+      {
+        const auto separator = interface.find('/');
+        if (separator != std::string::npos)
+        {
+          switched_joints.insert(interface.substr(0, separator));
+        }
+      }
+    };
+    collect_switched_joints(start_interfaces);
+    collect_switched_joints(stop_interfaces);
+
     for (auto & [hw_name, limiters] : resource_storage_->joint_limiters_interface_)
     {
       for (const auto & [joint_name, limiter] : limiters)
       {
+        if (switched_joints.count(joint_name) == 0)
+        {
+          continue;
+        }
         limiter->reset_internals();
         RCLCPP_DEBUG(
           get_logger(), "Resetting internals of joint limiter for joint '%s' in hardware '%s'",

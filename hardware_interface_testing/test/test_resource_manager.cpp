@@ -2976,6 +2976,15 @@ public:
       EXPECT_NEAR(state_itfs[0].get_optional().value(), 0.823, 0.00001);
       EXPECT_NEAR(state_itfs[1].get_optional().value(), -0.1, 0.00001);
     }
+
+    // Switching an unrelated joint must preserve joint1's limiter history. Resetting all
+    // limiters here would seed joint1 from its measured position and cause a command jump.
+    claimed_itfs.pop_back();  // release joint2 so the mode switch can start it
+    ASSERT_TRUE(rm->prepare_command_mode_switch({"joint2/position"}, {}));
+    ASSERT_TRUE(rm->perform_command_mode_switch({"joint2/position"}, {}));
+    ASSERT_TRUE(claimed_itfs[0].set_value(10.0));
+    rm->enforce_command_limits(duration);
+    EXPECT_NEAR(claimed_itfs[0].get_optional().value(), 1.648, 1.0e-8);
   }
 
 public:
