@@ -2,6 +2,12 @@
 Changelog for package hardware_interface
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Export all symbols on Windows (humble) (`#3867 <https://github.com/ros-controls/ros2_control/issues/3867>`_)
+* Define _USE_MATH_DEFINES before gmock include in test_component_parser (humble) (`#3860 <https://github.com/ros-controls/ros2_control/issues/3860>`_)
+* Contributors: Christoph Fröhlich
+
 2.54.4 (2026-11-02)
 -------------------
 

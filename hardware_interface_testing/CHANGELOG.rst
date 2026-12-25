@@ -2,6 +2,11 @@
 Changelog for package hardware_interface_testing
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* Export all symbols on Windows (humble) (`#3867 <https://github.com/ros-controls/ros2_control/issues/3867>`_)
+* Contributors: Christoph Fröhlich
+
 2.54.4 (2026-11-02)
 -------------------
 * Add GPIO interface validation tests (backport `#3553 <https://github.com/ros-controls/ros2_control/issues/3553>`_) (`#3693 <https://github.com/ros-controls/ros2_control/issues/3693>`_)

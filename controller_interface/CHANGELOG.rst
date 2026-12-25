@@ -2,6 +2,12 @@
 Changelog for package controller_interface
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+Forthcoming
+-----------
+* [Humble] Fix race between lifecycle transitions and state queries of controllers (`#3862 <https://github.com/ros-controls/ros2_control/issues/3862>`_)
+* Export all symbols on Windows (humble) (`#3867 <https://github.com/ros-controls/ros2_control/issues/3867>`_)
+* Contributors: Christoph Fröhlich
+
 2.54.4 (2026-11-02)
 -------------------
 
