@@ -16,6 +16,7 @@
 #include <future>
 #include <limits>
 #include <memory>
+#include <regex>
 #include <stdexcept>
 #include <string>
 #include <thread>
@@ -3652,3 +3653,121 @@ TEST_F(TestControllerManagerNotHandlingExceptions, controller_configure_on_excep
     lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE,
     test_controller->get_lifecycle_state().id());
 }
+
+namespace
+{
+// Drives the CM for at most ~1 s and reports whether the async controller ran an update.
+bool async_controller_makes_progress(
+  controller_manager::ControllerManager & cm, const test_controller::TestController & controller)
+{
+  const auto start = controller.internal_counter;
+  for (int i = 0; i < 100 && controller.internal_counter == start; ++i)
+  {
+    cm.update(cm.now(), rclcpp::Duration::from_seconds(0.01));
+    std::this_thread::sleep_for(std::chrono::milliseconds(10));
+  }
+  return controller.internal_counter > start;
+}
+
+void configure_and_activate_async(
+  ControllerManagerFixture<controller_manager::ControllerManager> & fixture,
+  const std::shared_ptr<test_controller::TestController> & controller, const std::string & name)
+{
+  controller->get_node()->set_parameter(rclcpp::Parameter("is_async", true));
+  {
+    ControllerManagerRunner cm_runner(&fixture);
+    ASSERT_EQ(controller_interface::return_type::OK, fixture.cm_->configure_controller(name));
+  }
+  fixture.switch_test_controllers(
+    {name}, {}, controller_manager_msgs::srv::SwitchController::Request::STRICT);
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, controller->get_lifecycle_state().id());
+}
+}  // namespace
+
+class TestAsyncControllerAfterFailedSwitch
+: public ControllerManagerFixture<controller_manager::ControllerManager>
+{
+};
+
+TEST_F(TestAsyncControllerAfterFailedSwitch, keeps_updating_after_switch_timeout)
+{
+  auto test_controller = std::make_shared<test_controller::TestController>();
+  cm_->add_controller(
+    test_controller, test_controller::TEST_CONTROLLER_NAME,
+    test_controller::TEST_CONTROLLER_CLASS_NAME);
+  configure_and_activate_async(*this, test_controller, test_controller::TEST_CONTROLLER_NAME);
+  ASSERT_TRUE(async_controller_makes_progress(*cm_, *test_controller));
+
+  for (const bool activate_asap : {true, false})
+  {
+    // The CM is not updated, so the switch can only time out
+    EXPECT_EQ(
+      controller_interface::return_type::ERROR,
+      cm_->switch_controller(
+        {}, {test_controller::TEST_CONTROLLER_NAME},
+        controller_manager_msgs::srv::SwitchController::Request::STRICT, activate_asap,
+        rclcpp::Duration::from_seconds(0.05)));
+    EXPECT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE,
+      test_controller->get_lifecycle_state().id());
+    EXPECT_TRUE(async_controller_makes_progress(*cm_, *test_controller))
+      << "activate_asap: " << activate_asap;
+  }
+}
+
+class TestAsyncControllerAfterFailedModeSwitch
+: public ControllerManagerFixture<controller_manager::ControllerManager>,
+  public testing::WithParamInterface<std::string>
+{
+public:
+  // Only the actuator fails, so the async controller on the system hardware activates fine
+  TestAsyncControllerAfterFailedModeSwitch()
+  : ControllerManagerFixture<controller_manager::ControllerManager>(std::regex_replace(
+      ros2_control_test_assets::minimal_robot_urdf,
+      std::regex(R"((<plugin>test_actuator</plugin>\s*))"),
+      "$1<param name=\"" + GetParam() + "\">true</param>\n"))
+  {
+  }
+};
+
+TEST_P(TestAsyncControllerAfterFailedModeSwitch, keeps_updating_after_failed_mode_switch)
+{
+  auto async_controller = std::make_shared<test_controller::TestController>();
+  async_controller->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     ros2_control_test_assets::TEST_SYSTEM_HARDWARE_COMMAND_INTERFACES});
+  // add both before the CM starts updating; add_controller would otherwise wait for the RT loop
+  constexpr char ACTUATOR_CONTROLLER[] = "actuator_controller";
+  auto actuator_controller = std::make_shared<test_controller::TestController>();
+  actuator_controller->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     ros2_control_test_assets::TEST_ACTUATOR_HARDWARE_COMMAND_INTERFACES});
+  cm_->add_controller(
+    actuator_controller, ACTUATOR_CONTROLLER, test_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(
+    async_controller, test_controller::TEST_CONTROLLER_NAME,
+    test_controller::TEST_CONTROLLER_CLASS_NAME);
+  {
+    ControllerManagerRunner cm_runner(this);
+    ASSERT_EQ(
+      controller_interface::return_type::OK, cm_->configure_controller(ACTUATOR_CONTROLLER));
+  }
+  configure_and_activate_async(*this, async_controller, test_controller::TEST_CONTROLLER_NAME);
+  ASSERT_TRUE(async_controller_makes_progress(*cm_, *async_controller));
+
+  switch_test_controllers(
+    {ACTUATOR_CONTROLLER}, {test_controller::TEST_CONTROLLER_NAME},
+    controller_manager_msgs::srv::SwitchController::Request::STRICT,
+    // a rejected prepare returns before waiting for the update loop
+    GetParam() == "throw_on_prepare_command_mode_switch" ? std::future_status::ready
+                                                         : std::future_status::timeout,
+    controller_interface::return_type::ERROR);
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, async_controller->get_lifecycle_state().id());
+  EXPECT_TRUE(async_controller_makes_progress(*cm_, *async_controller));
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  FailingHardwareMethod, TestAsyncControllerAfterFailedModeSwitch,
+  testing::Values("throw_on_prepare_command_mode_switch", "fail_on_perform_mode_switch"));

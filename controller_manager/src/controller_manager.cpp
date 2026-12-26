@@ -608,6 +608,23 @@ StatisticData report_and_select_recent(
            fmt::format(" over the last {} s", recent->get_window_duration()));
   return recent_stats.sample_count > 0 ? recent_stats : since_start;
 }
+/// Resume controllers prepared for deactivation when the switch failed before deactivating them.
+void cancel_deactivation(
+  const std::vector<controller_manager::ControllerSpec> & controllers,
+  const std::vector<std::string> & deactivate_request)
+{
+  for (const auto & name : deactivate_request)
+  {
+    auto it = std::find_if(
+      controllers.begin(), controllers.end(),
+      std::bind(controller_name_compare, std::placeholders::_1, name));
+    if (it != controllers.end())
+    {
+      it->c->cancel_deactivation();
+    }
+  }
+}
+
 }  // namespace
 
 namespace controller_manager
@@ -2512,6 +2529,7 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
     {
       message = "Could not switch controllers since prepare command mode switch was rejected.";
       RCLCPP_ERROR(get_logger(), "%s", message.c_str());
+      cancel_deactivation(controllers, switch_params_.deactivate_request);
       clear_requests();
       return controller_interface::return_type::ERROR;
     }
@@ -2544,6 +2562,8 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
         FMT_COMPILE("Switch controller timed out after {} seconds!"),
         static_cast<double>(switch_params_.timeout.count()) / 1e9);
       RCLCPP_ERROR(get_logger(), "%s", message.c_str());
+      // wait_for returns holding the switch mutex, so manage_switch has not run and won't
+      cancel_deactivation(controllers, switch_params_.deactivate_request);
       clear_requests();
       return controller_interface::return_type::ERROR;
     }
@@ -2559,6 +2579,7 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
           FMT_COMPILE("Switch controller timed out after {} seconds!"),
           static_cast<double>(switch_params_.timeout.count()) / 1e9);
         RCLCPP_ERROR(get_logger(), "%s", message.c_str());
+        cancel_deactivation(controllers, switch_params_.deactivate_request);
         clear_requests();
         return controller_interface::return_type::ERROR;
       }
@@ -3490,12 +3511,16 @@ void ControllerManager::manage_switch()
     return;
   }
   const auto start_time = std::chrono::steady_clock::now();
+  std::vector<ControllerSpec> & rt_controller_list =
+    rt_controllers_wrapper_.update_and_get_used_by_rt_list();
   // Ask hardware interfaces to change mode
   if (!resource_manager_->perform_command_mode_switch(
         switch_params_.activate_command_interface_request,
         switch_params_.deactivate_command_interface_request))
   {
     RCLCPP_ERROR(get_logger(), "Error while performing mode switch.");
+    // No controller was deactivated, so the ones prepared for it keep running
+    cancel_deactivation(rt_controller_list, switch_params_.deactivate_request);
     // If the hardware switching fails, there is no point in continuing to switch controllers
     switch_params_.do_switch = false;
     switch_params_.cv.notify_all();
@@ -3504,9 +3529,6 @@ void ControllerManager::manage_switch()
   execution_time_.switch_perform_mode_time =
     std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start_time)
       .count();
-
-  std::vector<ControllerSpec> & rt_controller_list =
-    rt_controllers_wrapper_.update_and_get_used_by_rt_list();
 
   const auto deact_start_time = std::chrono::steady_clock::now();
   deactivate_controllers(rt_controller_list, switch_params_.deactivate_request);
