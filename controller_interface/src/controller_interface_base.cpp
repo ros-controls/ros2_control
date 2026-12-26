@@ -274,7 +274,9 @@ const rclcpp_lifecycle::State & ControllerInterfaceBase::configure()
       RCLCPP_ERROR(get_node()->get_logger(), "Update rate cannot be a negative value!");
       return get_lifecycle_state();
     }
-    if (params.update_rate != 0u && update_rate > params.update_rate)
+    if (
+      params.controller_manager_update_rate != 0u &&
+      update_rate > static_cast<int64_t>(params.controller_manager_update_rate))
     {
       RCLCPP_WARN(
         get_node()->get_logger(), "%s",
@@ -282,8 +284,9 @@ const rclcpp_lifecycle::State & ControllerInterfaceBase::configure()
           "The update rate of the controller : '{} Hz' cannot be higher than the update rate of "
           "the controller manager : '{} Hz'. Setting it to the update rate of the controller "
           "manager.",
-          update_rate, params.update_rate)
+          update_rate, params.controller_manager_update_rate)
           .c_str());
+      params.update_rate = params.controller_manager_update_rate;
     }
     else
     {
