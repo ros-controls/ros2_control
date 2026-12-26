@@ -29,11 +29,13 @@
 #include <string>
 #include <tuple>
 #include <unordered_map>
+#include <utility>
 #include <vector>
 
 #include "hardware_interface/actuator_interface.hpp"
 #include "hardware_interface/hardware_info.hpp"
 #include "hardware_interface/helpers.hpp"
+#include "hardware_interface/introspection.hpp"
 #include "hardware_interface/types/hardware_component_params.hpp"
 #include "hardware_interface/types/lifecycle_state_names.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
@@ -314,6 +316,51 @@ TEST_F(
   // System
   test_load_and_initialized_components_failure(
     ros2_control_test_assets::minimal_robot_system_initialization_error);
+}
+
+TEST_F(ResourceManagerTest, failed_load_unregisters_interfaces_from_introspection)
+{
+  auto node = std::make_shared<rclcpp::Node>("introspection_test_node");
+  INITIALIZE_ROS2_CONTROL_INTROSPECTION_REGISTRY(
+    node, hardware_interface::DEFAULT_INTROSPECTION_TOPIC,
+    hardware_interface::DEFAULT_REGISTRY_KEY);
+  const auto registry = pal_statistics::getRegistry(hardware_interface::DEFAULT_REGISTRY_KEY);
+  ASSERT_NE(registry, nullptr);
+
+  const auto count_registered_interfaces = [&registry]()
+  {
+    const auto statistics = registry->createMsg().statistics;
+    return std::count_if(
+      statistics.begin(), statistics.end(),
+      [](const auto & statistic)
+      {
+        return statistic.name.rfind("state_interface.", 0) == 0 ||
+               statistic.name.rfind("command_interface.", 0) == 0;
+      });
+  };
+
+  hardware_interface::ResourceManagerParams rm_params;
+  rm_params.update_rate = 100;
+  TestableResourceManager rm(*node);
+
+  // In all of these the loading fails after the interfaces of other components were imported
+  for (const auto & [description, urdf] : std::vector<std::pair<std::string, std::string>>{
+         {"missing plugin", ros2_control_test_assets::minimal_robot_not_existing_system_plugin},
+         {"duplicated component", ros2_control_test_assets::minimal_robot_duplicated_component},
+         {"initialization error",
+          ros2_control_test_assets::minimal_robot_system_initialization_error}})
+  {
+    SCOPED_TRACE(description);
+    rm_params.robot_description = urdf;
+    ASSERT_FALSE(rm.load_and_initialize_components(rm_params));
+    ASSERT_EQ(count_registered_interfaces(), 0);
+  }
+
+  rm_params.robot_description = ros2_control_test_assets::minimal_robot_urdf;
+  ASSERT_TRUE(rm.load_and_initialize_components(rm_params));
+  EXPECT_GT(count_registered_interfaces(), 0);
+
+  CLEAR_ALL_ROS2_CONTROL_INTROSPECTION_REGISTRIES();
 }
 
 TEST_F(ResourceManagerTest, load_and_initialize_components_called_if_urdf_is_valid)
@@ -3256,5 +3303,7 @@ int main(int argc, char ** argv)
 {
   rclcpp::init(argc, argv);
   testing::InitGoogleMock(&argc, argv);
-  return RUN_ALL_TESTS();
+  int result = RUN_ALL_TESTS();
+  rclcpp::shutdown();
+  return result;
 }
