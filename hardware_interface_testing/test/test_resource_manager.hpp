@@ -48,6 +48,8 @@ public:
   FRIEND_TEST(ResourceManagerTest, managing_controllers_state_interfaces);
   FRIEND_TEST(ResourceManagerTest, resource_availability_and_claiming_in_lifecycle);
   FRIEND_TEST(ResourceManagerTest, test_uninitializable_hardware_no_validation);
+  FRIEND_TEST(ResourceManagerTest, shutdown_during_load_and_initialize_components);
+  FRIEND_TEST(ResourceManagerTest, shutdown_lock_order_matches_load);
 
   explicit TestableResourceManager(rclcpp::Node & node)
   : hardware_interface::ResourceManager(
