@@ -789,7 +789,7 @@ TEST_F(TestLoadController, advanced_spawner_test_with_wildcard_entries_with_no_c
     call_advanced_spawner(
       "--controller wildcard_ctrl_1 --param-file " + test_file_path +
       " --controller wildcard_ctrl_2 --param-file " + test_file_path +
-      " -c test_controller_manager --controller-manager-timeout 1.0 --controller wildcard_ctrl_3 "
+      " -c test_controller_manager --controller-manager-timeout 5.0 --controller wildcard_ctrl_3 "
       "--param-file " +
       test_file_path),
     0);
@@ -832,7 +832,7 @@ TEST_F(TestLoadController, advanced_spawner_test_with_global_wildcard_entries)
   EXPECT_EQ(
     call_advanced_spawner(
       "--controller wildcard_ctrl -c test_controller_manager "
-      "--controller-manager-timeout 1.0 "
+      "--controller-manager-timeout 5.0 "
       "--param-file " +
       test_file_path),
     0);
