@@ -17,6 +17,7 @@
 #include <fmt/compile.h>
 
 #include <stdexcept>
+#include <string>
 #include <vector>
 
 #include "hardware_interface/helpers.hpp"
@@ -206,7 +207,19 @@ bool ChainableControllerInterface::set_chained_mode(bool chained_mode)
 
 bool ChainableControllerInterface::is_in_chained_mode() const { return in_chained_mode_; }
 
+bool ChainableControllerInterface::check_claimed_reference_interfaces(
+  const std::vector<std::string> & claimed_reference_interfaces)
+{
+  return on_check_claimed_reference_interfaces(claimed_reference_interfaces);
+}
+
 bool ChainableControllerInterface::on_set_chained_mode(bool /*chained_mode*/) { return true; }
+
+bool ChainableControllerInterface::on_check_claimed_reference_interfaces(
+  const std::vector<std::string> & /*claimed_reference_interfaces*/)
+{
+  return true;
+}
 
 std::vector<hardware_interface::StateInterface::SharedPtr>
 ChainableControllerInterface::on_export_state_interfaces_list()

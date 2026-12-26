@@ -522,6 +522,12 @@ void ControllerInterfaceBase::enable_introspection(bool enable)
   }
 }
 
+bool ControllerInterfaceBase::check_claimed_reference_interfaces(
+  const std::vector<std::string> & /*claimed_reference_interfaces*/)
+{
+  return false;
+}
+
 const std::unordered_map<std::string, std::string> &
 ControllerInterfaceBase::get_command_interfaces_remap() const
 {
