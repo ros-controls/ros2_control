@@ -37,7 +37,6 @@
 
 using ::testing::_;
 using ::testing::Return;
-const char coveragepy_script[] = "python3 -m coverage run --append --branch";
 
 using namespace std::chrono_literals;
 class TestLoadController : public ControllerManagerFixture<controller_manager::ControllerManager>
@@ -772,6 +771,9 @@ TEST_F(TestLoadController, unload_on_kill_with_repeated_sigint)
   // Ctrl-C pressed repeatedly must not interrupt the cleanup and leave controllers loaded.
   ControllerManagerRunner cm_runner(this);
   cm_->set_parameter(rclcpp::Parameter("ctrl_3.type", test_controller::TEST_CONTROLLER_CLASS_NAME));
+  // Known flake with ROS2_CONTROL_PYTHON_COVERAGE set: coverage takes a non-reentrant lock when a
+  // function is entered for the first time. A KeyboardInterrupt raised there can leak that lock and
+  // deadlock the spawner, see https://github.com/ros-controls/ros2_control/issues/3815
   // timeout is only a safety net in case the spawner never exits
   const std::string spawner_cmd =
     "timeout --signal=KILL 30 " + std::string(coveragepy_script) +
@@ -811,7 +813,8 @@ TEST_F(TestLoadController, unload_on_kill_with_repeated_sigint)
   const auto sample_state_and_ticks = [](std::string & out)
   {
     const char * cmd =
-      "pid=$(pgrep -o -f '^python3 -m coverage run .*controller_manager/[s]pawner ctrl_3 ') && "
+      "pid=$(pgrep -o -f "
+      "'^[^ ]*python[^ ]* (-m coverage run .*)?[^ ]*controller_manager/[s]pawner ctrl_3 ') && "
       "awk '{print $3, $14+$15}' /proc/$pid/stat 2>/dev/null";
     FILE * pipe = popen(cmd, "r");
     if (!pipe)
@@ -851,7 +854,8 @@ TEST_F(TestLoadController, unload_on_kill_with_repeated_sigint)
   // lookup is asserted: kill on an already reaped pid returns non-zero, so the loop may end early.
   EXPECT_EQ(
     std::system(
-      "pid=$(pgrep -o -f '^python3 -m coverage run .*controller_manager/[s]pawner ctrl_3 ') && "
+      "pid=$(pgrep -o -f "
+      "'^[^ ]*python[^ ]* (-m coverage run .*)?[^ ]*controller_manager/[s]pawner ctrl_3 ') && "
       "test -n \"$pid\" && "
       "{ for i in $(seq 1 200); do kill -INT $pid 2>/dev/null; done; true; }"),
     0)
