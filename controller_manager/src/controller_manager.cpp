@@ -166,6 +166,100 @@ bool is_interface_a_chained_interface(
   return true;
 }
 
+struct ChainedModeSnapshot
+{
+  bool committed = true;
+  std::vector<std::string> * to_req = nullptr;
+  std::vector<std::string> * from_req = nullptr;
+  hardware_interface::ResourceManager * resource_manager = nullptr;
+  const std::vector<controller_manager::ControllerSpec> * controllers = nullptr;
+  std::vector<std::string> to_chained_mode_request;
+  std::vector<std::string> from_chained_mode_request;
+  std::unordered_set<std::string> available_state_itfs;
+  std::unordered_set<std::string> available_cmd_itfs;
+
+  void capture(
+    std::vector<std::string> & to_request, std::vector<std::string> & from_request,
+    hardware_interface::ResourceManager & rm,
+    const std::vector<controller_manager::ControllerSpec> & ctrl_list)
+  {
+    committed = false;
+    to_req = &to_request;
+    from_req = &from_request;
+    resource_manager = &rm;
+    controllers = &ctrl_list;
+    to_chained_mode_request = to_request;
+    from_chained_mode_request = from_request;
+    available_state_itfs = make_lookup_set(rm.available_state_interfaces());
+    available_cmd_itfs = make_lookup_set(rm.available_command_interfaces());
+  }
+
+  bool finish(controller_interface::return_type status)
+  {
+    if (status == controller_interface::return_type::OK)
+    {
+      committed = true;
+      return true;
+    }
+    restore();
+    return false;
+  }
+
+  void restore()
+  {
+    if (committed || to_req == nullptr)
+    {
+      return;
+    }
+    committed = true;
+    *to_req = to_chained_mode_request;
+    *from_req = from_chained_mode_request;
+
+    auto revert_newly_available =
+      [&](
+        const std::vector<std::string> & current_itfs,
+        const std::unordered_set<std::string> & previous_itfs, auto make_unavailable)
+    {
+      std::unordered_set<std::string> reverted_controllers;
+      for (const auto & itf : current_itfs)
+      {
+        if (previous_itfs.find(itf) != previous_itfs.end())
+        {
+          continue;
+        }
+        const auto split_pos = itf.find_first_of('/');
+        if (split_pos == std::string::npos)
+        {
+          continue;
+        }
+        const std::string ctrl_name = itf.substr(0, split_pos);
+        if (!reverted_controllers.insert(ctrl_name).second)
+        {
+          continue;
+        }
+        const auto ctrl_it = std::find_if(
+          controllers->begin(), controllers->end(),
+          std::bind(controller_name_compare, std::placeholders::_1, ctrl_name));
+        if (ctrl_it != controllers->end() && ctrl_it->c->is_chainable())
+        {
+          make_unavailable(ctrl_name);
+        }
+      }
+    };
+
+    revert_newly_available(
+      resource_manager->available_state_interfaces(), available_state_itfs,
+      [&](const std::string & name)
+      { resource_manager->make_controller_exported_state_interfaces_unavailable(name); });
+    revert_newly_available(
+      resource_manager->available_command_interfaces(), available_cmd_itfs,
+      [&](const std::string & name)
+      { resource_manager->make_controller_reference_interfaces_unavailable(name); });
+  }
+
+  ~ChainedModeSnapshot() { restore(); }
+};
+
 void controller_chain_spec_cleanup(
   std::unordered_map<std::string, controller_manager::ControllerChainSpec> & ctrl_chain_spec,
   const std::string & controller)
@@ -2196,12 +2290,13 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
 
   // check if controllers should be switched 'to' chained mode when controllers are activated
   for (auto ctrl_it = switch_params_.activate_request.begin();
-       ctrl_it != switch_params_.activate_request.end(); ++ctrl_it)
+       ctrl_it != switch_params_.activate_request.end();)
   {
     auto controller_it = std::find_if(
       controllers.begin(), controllers.end(),
       std::bind(controller_name_compare, std::placeholders::_1, *ctrl_it));
     controller_interface::return_type status = controller_interface::return_type::OK;
+    ChainedModeSnapshot chained_snapshot;
 
     // if controller is not inactive then do not do any following-controllers checks
     if (is_controller_unconfigured(*controller_it->c))
@@ -2240,6 +2335,10 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
     }
     else
     {
+      // Roll back staged chained-mode changes unless this activation passes all checks.
+      chained_snapshot.capture(
+        switch_params_.to_chained_mode_request, switch_params_.from_chained_mode_request,
+        *resource_manager_, controllers);
       std::vector<std::string> visited_controllers;
       status = check_following_controllers_for_activate(
         controllers, strictness, controller_it, visited_controllers, message);
@@ -2249,31 +2348,34 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
     {
       status = check_fallback_controllers_state_pre_activation(controllers, controller_it, message);
     }
-
-    if (status != controller_interface::return_type::OK)
+    if (chained_snapshot.finish(status))
     {
-      RCLCPP_WARN(
-        get_logger(),
-        "Could not activate controller with name '%s'. Check above warnings for more details. "
-        "Check the state of the controllers and their required interfaces using "
-        "`ros2 control list_controllers -v` CLI to get more information.",
-        (*ctrl_it).c_str());
-      if (strictness == controller_manager_msgs::srv::SwitchController::Request::BEST_EFFORT)
-      {
-        // remove controller that can not be activated from the activation request and step-back
-        // iterator to correctly step to the next element in the list in the loop
-        switch_params_.activate_request.erase(ctrl_it);
-        message.clear();
-        --ctrl_it;
-      }
-      if (strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT)
-      {
-        RCLCPP_ERROR(get_logger(), "Aborting, no controller is switched! (::STRICT switch)");
-        // reset all lists
-        clear_requests();
-        return controller_interface::return_type::ERROR;
-      }
+      ++ctrl_it;
+      continue;
     }
+
+    RCLCPP_WARN(
+      get_logger(),
+      "Could not activate controller with name '%s'. Check above warnings for more details. "
+      "Check the state of the controllers and their required interfaces using "
+      "`ros2 control list_controllers -v` CLI to get more information.",
+      (*ctrl_it).c_str());
+    if (strictness == controller_manager_msgs::srv::SwitchController::Request::BEST_EFFORT)
+    {
+      // remove controller that can not be activated from the activation request and advance
+      // iterator to the next element
+      ctrl_it = switch_params_.activate_request.erase(ctrl_it);
+      message.clear();
+      continue;
+    }
+    if (strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT)
+    {
+      RCLCPP_ERROR(get_logger(), "Aborting, no controller is switched! (::STRICT switch)");
+      // reset all lists
+      clear_requests();
+      return controller_interface::return_type::ERROR;
+    }
+    ++ctrl_it;
   }
 
   // check if controllers should be deactivated if used in chained mode
@@ -4141,6 +4243,19 @@ controller_interface::return_type ControllerManager::check_following_controllers
         RCLCPP_WARN(get_logger(), "%s", message.c_str());
         return controller_interface::return_type::ERROR;
       }
+    }
+    // check if following controller is in inactive state before inspecting or exposing interfaces
+    else if (!is_controller_inactive(following_ctrl_it->c))
+    {
+      const bool is_unconfigured = is_controller_unconfigured(*following_ctrl_it->c);
+      message = fmt::format(
+        FMT_COMPILE(
+          "Controller with name '{}' is in '{}' state. The controller needs to be {} before it "
+          "can be checked and activated."),
+        following_ctrl_it->info.name, following_ctrl_it->c->get_lifecycle_state().label(),
+        is_unconfigured ? "configured to be in 'inactive' state" : "in 'inactive' state");
+      RCLCPP_WARN(get_logger(), "%s", message.c_str());
+      return controller_interface::return_type::ERROR;
     }
     // check if following controller will not be activated
     else if (

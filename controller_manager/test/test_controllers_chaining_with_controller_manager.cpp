@@ -93,6 +93,9 @@ class TestableControllerManager : public controller_manager::ControllerManager
     test_chained_controllers_deactivation_error_handling);
   FRIEND_TEST(
     TestControllerChainingWithControllerManager, test_chained_controllers_adding_in_random_order);
+  FRIEND_TEST(
+    TestControllerChainingWithControllerManager,
+    test_strict_rejected_activation_and_missing_export_rollback_are_safe);
 
 public:
   TestableControllerManager(
@@ -2282,6 +2285,237 @@ TEST_P(
     [&](const std::string & name)
     { return std::find(independent.begin(), independent.end(), name) != independent.end(); });
   EXPECT_EQ(independent_order, independent);
+}
+
+TEST_P(
+  TestControllerChainingWithControllerManager,
+  test_chained_controllers_activation_with_unconfigured_following_controller)
+{
+  static constexpr char PRECEDING[] = "chain_preceding_ctrl";
+  static constexpr char FOLLOWING[] = "chain_following_ctrl";
+  auto preceding = std::make_shared<TestableTestChainableController>();
+  auto following = std::make_shared<TestableTestChainableController>();
+
+  // PRECEDING commands FOLLOWING's reference interface; FOLLOWING also exports a state interface.
+  preceding->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     {std::string(FOLLOWING) + "/reference"}});
+  preceding->set_reference_interface_names({"reference"});
+  following->set_reference_interface_names({"reference"});
+  following->set_exported_state_interface_names({"state"});
+
+  cm_->add_controller(following, FOLLOWING, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(preceding, PRECEDING, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  // Configure only PRECEDING so FOLLOWING remains unconfigured.
+  EXPECT_EQ(controller_interface::return_type::OK, cm_->configure_controller(PRECEDING));
+
+  const auto expected_return =
+    (GetParam().strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT)
+      ? controller_interface::return_type::ERROR
+      : controller_interface::return_type::OK;
+  const std::string expected_message =
+    (GetParam().strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT)
+      ? "Controller with name 'chain_following_ctrl' is in 'unconfigured' state. The controller "
+        "needs to be configured to be in 'inactive' state before it can be checked and activated."
+      : "After checking the controllers, no controllers need to be activated or deactivated.";
+
+  // Case 1: FOLLOWING has never been configured; activating [PRECEDING, FOLLOWING] must not crash
+  // and must match the result of [FOLLOWING, PRECEDING].
+  std::string message;
+  EXPECT_EQ(
+    expected_return,
+    cm_->switch_controller_cb(
+      {PRECEDING, FOLLOWING}, {}, GetParam().strictness, true, rclcpp::Duration(0, 0), message));
+  EXPECT_EQ(message, expected_message);
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, preceding->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED, following->get_lifecycle_state().id());
+
+  message.clear();
+  EXPECT_EQ(
+    expected_return,
+    cm_->switch_controller_cb(
+      {FOLLOWING, PRECEDING}, {}, GetParam().strictness, true, rclcpp::Duration(0, 0), message));
+  EXPECT_EQ(message, expected_message);
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, preceding->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED, following->get_lifecycle_state().id());
+
+  // Case 2: FOLLOWING was configured and then cleaned up back to unconfigured.
+  EXPECT_EQ(controller_interface::return_type::OK, cm_->configure_controller(FOLLOWING));
+  EXPECT_EQ(controller_interface::return_type::OK, cm_->cleanup_controller(FOLLOWING));
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED, following->get_lifecycle_state().id());
+
+  message.clear();
+  EXPECT_EQ(
+    expected_return,
+    cm_->switch_controller_cb(
+      {PRECEDING, FOLLOWING}, {}, GetParam().strictness, true, rclcpp::Duration(0, 0), message));
+  EXPECT_EQ(message, expected_message);
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, preceding->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED, following->get_lifecycle_state().id());
+}
+
+TEST_P(
+  TestControllerChainingWithControllerManager,
+  test_rejected_activation_does_not_leak_chained_mode_to_active_dependency)
+{
+  static constexpr char ACTIVE_DEP[] = "active_dep_ctrl";
+  static constexpr char UNCONFIGURED_DEP[] = "unconfigured_dep_ctrl";
+  static constexpr char PRECEDING[] = "chain_preceding_ctrl";
+  static constexpr char GOOD_CTRL[] = "independent_good_ctrl";
+
+  auto active_dep = std::make_shared<TestableTestChainableController>();
+  auto unconfigured_dep = std::make_shared<TestableTestChainableController>();
+  auto preceding = std::make_shared<TestableTestChainableController>();
+  auto good_ctrl = std::make_shared<test_controller::TestController>();
+
+  active_dep->set_reference_interface_names({"reference"});
+  active_dep->set_exported_state_interface_names({"state"});
+  unconfigured_dep->set_reference_interface_names({"reference"});
+  unconfigured_dep->set_exported_state_interface_names({"state"});
+
+  // List ACTIVE_DEP before UNCONFIGURED_DEP so check_following_controllers_for_activate stages
+  // ACTIVE_DEP into to_chained_mode_request before failing on UNCONFIGURED_DEP.
+  preceding->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     {std::string(ACTIVE_DEP) + "/reference", std::string(UNCONFIGURED_DEP) + "/reference"}});
+  preceding->set_reference_interface_names({"reference"});
+
+  cm_->add_controller(
+    active_dep, ACTIVE_DEP, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(
+    unconfigured_dep, UNCONFIGURED_DEP, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(preceding, PRECEDING, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(good_ctrl, GOOD_CTRL, test_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(ACTIVE_DEP));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(PRECEDING));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(GOOD_CTRL));
+
+  // Activate ACTIVE_DEP independently (not in chained mode). Activating a chainable controller
+  // exposes its exported interfaces, so verify chained mode rather than unavailability here.
+  switch_test_controllers({ACTIVE_DEP}, {}, GetParam().strictness);
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, active_dep->get_lifecycle_state().id());
+  ASSERT_FALSE(active_dep->is_in_chained_mode());
+
+  const bool is_strict =
+    (GetParam().strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT);
+  // Place PRECEDING first so BEST_EFFORT erases begin() and exercises iterator-safe recovery.
+  switch_test_controllers(
+    {PRECEDING, UNCONFIGURED_DEP, GOOD_CTRL}, {}, GetParam().strictness,
+    is_strict ? std::future_status::ready : std::future_status::timeout,
+    is_strict ? controller_interface::return_type::ERROR : controller_interface::return_type::OK);
+
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, active_dep->get_lifecycle_state().id());
+  EXPECT_FALSE(active_dep->is_in_chained_mode());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, preceding->get_lifecycle_state().id());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_UNCONFIGURED,
+    unconfigured_dep->get_lifecycle_state().id());
+  EXPECT_EQ(
+    is_strict ? lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE
+              : lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE,
+    good_ctrl->get_lifecycle_state().id());
+}
+
+TEST_P(
+  TestControllerChainingWithControllerManager,
+  test_strict_rejected_activation_and_missing_export_rollback_are_safe)
+{
+  static constexpr char ACTIVE_DEP[] = "active_dep_ctrl";
+  static constexpr char PRECEDING_OK[] = "preceding_ok_ctrl";
+  static constexpr char PRECEDING_BAD[] = "preceding_bad_ctrl";
+  static constexpr char UNCONFIGURED_DEP[] = "unconfigured_dep_ctrl";
+  static constexpr char ORPHAN_INACTIVE[] = "orphan_inactive_ctrl";
+  static constexpr char GOOD_CTRL[] = "independent_good_ctrl";
+
+  auto active_dep = std::make_shared<TestableTestChainableController>();
+  auto preceding_ok = std::make_shared<TestableTestChainableController>();
+  auto preceding_bad = std::make_shared<TestableTestChainableController>();
+  auto unconfigured_dep = std::make_shared<TestableTestChainableController>();
+  auto orphan_inactive = std::make_shared<TestableTestChainableController>();
+  auto good_ctrl = std::make_shared<test_controller::TestController>();
+
+  active_dep->set_reference_interface_names({"reference"});
+  active_dep->set_exported_state_interface_names({"state"});
+  preceding_ok->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     {std::string(ACTIVE_DEP) + "/reference"}});
+  preceding_ok->set_reference_interface_names({"reference"});
+  preceding_bad->set_command_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL,
+     {std::string(UNCONFIGURED_DEP) + "/reference"}});
+  preceding_bad->set_reference_interface_names({"reference"});
+  unconfigured_dep->set_reference_interface_names({"reference"});
+  unconfigured_dep->set_exported_state_interface_names({"state"});
+  orphan_inactive->set_reference_interface_names({"reference"});
+  orphan_inactive->set_exported_state_interface_names({"state"});
+
+  cm_->add_controller(
+    active_dep, ACTIVE_DEP, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(
+    preceding_ok, PRECEDING_OK, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(
+    preceding_bad, PRECEDING_BAD, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(
+    unconfigured_dep, UNCONFIGURED_DEP, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(
+    orphan_inactive, ORPHAN_INACTIVE, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME);
+  cm_->add_controller(good_ctrl, GOOD_CTRL, test_controller::TEST_CONTROLLER_CLASS_NAME);
+
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(ACTIVE_DEP));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(PRECEDING_OK));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(PRECEDING_BAD));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(ORPHAN_INACTIVE));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(GOOD_CTRL));
+
+  // Simulate a failed cleanup that removed ResourceManager registrations while staying inactive.
+  cm_->resource_manager_->remove_controller_exported_state_interfaces(ORPHAN_INACTIVE);
+  cm_->resource_manager_->remove_controller_reference_interfaces(ORPHAN_INACTIVE);
+
+  // Activate ACTIVE_DEP independently (not in chained mode).
+  switch_test_controllers({ACTIVE_DEP}, {}, GetParam().strictness);
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, active_dep->get_lifecycle_state().id());
+  ASSERT_FALSE(active_dep->is_in_chained_mode());
+
+  // PRECEDING_OK passes and stages ACTIVE_DEP; PRECEDING_BAD fails on UNCONFIGURED_DEP.
+  // Rollback must not crash on ORPHAN_INACTIVE and, under STRICT, must finish before
+  // clear_requests() so a subsequent switch succeeds without throwing.
+  const bool is_strict =
+    (GetParam().strictness == controller_manager_msgs::srv::SwitchController::Request::STRICT);
+  switch_test_controllers(
+    {PRECEDING_OK, PRECEDING_BAD}, {}, GetParam().strictness,
+    is_strict ? std::future_status::ready : std::future_status::timeout,
+    is_strict ? controller_interface::return_type::ERROR : controller_interface::return_type::OK);
+
+  if (is_strict)
+  {
+    switch_test_controllers({GOOD_CTRL}, {}, GetParam().strictness);
+    EXPECT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, good_ctrl->get_lifecycle_state().id());
+    EXPECT_FALSE(active_dep->is_in_chained_mode());
+    EXPECT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, preceding_ok->get_lifecycle_state().id());
+  }
+  else
+  {
+    EXPECT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, preceding_ok->get_lifecycle_state().id());
+    EXPECT_TRUE(active_dep->is_in_chained_mode());
+  }
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE, preceding_bad->get_lifecycle_state().id());
 }
 
 INSTANTIATE_TEST_SUITE_P(
