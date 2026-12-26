@@ -321,6 +321,9 @@ if(BUILD_TESTING)
     controller_manager
     ros2_control_test_assets::ros2_control_test_assets
   )
+  target_compile_definitions(
+    test_sleeping_policies
+    PRIVATE ROS2_CONTROL_STRICT_TIMING_TESTS=$<BOOL:${ROS2_CONTROL_STRICT_TIMING_TESTS}>)
 
   find_package(ament_cmake_pytest REQUIRED)
   install(FILES test/test_ros2_control_node.yaml
