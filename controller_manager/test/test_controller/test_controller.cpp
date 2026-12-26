@@ -99,6 +99,10 @@ controller_interface::return_type TestController::update(
   }
   update_period_ = period;
   ++internal_counter;
+  if (is_async())
+  {
+    async_update_count.fetch_add(1, std::memory_order_relaxed);
+  }
 
   // set value to hardware to produce and test different behaviors there
   if (!std::isnan(set_first_command_interface_value_to))
