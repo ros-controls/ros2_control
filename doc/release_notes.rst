@@ -213,6 +213,7 @@ hardware_interface
 * Handles now also support ``float32``, ``uint8``, ``int8``, ``uint16``, ``int16``, ``uint32``, ``int32`` data types in addition to double and bool. (`#2879 <https://github.com/ros-controls/ros2_control/pull/2879>`__)
 * ``on_error()`` of a hardware component is no longer called a second time when it returns ``FAILURE`` or ``ERROR`` after a failed ``read()``/``write()``. (`#3791 <https://github.com/ros-controls/ros2_control/pull/3791>`__)
 * The unused and unsupported ``hardware_interface/async_components.hpp`` header (``AsyncComponentThread``) was removed. Asynchronous hardware components are configured through the ``is_async`` parameter of the ``ros2_control`` tag instead. (`#2885 <https://github.com/ros-controls/ros2_control/pull/2885>`__)
+* ``ros2_control_node`` no longer aborts when loading the hardware fails after some interfaces were already imported. It keeps waiting for a corrected robot description. (`#3940 <https://github.com/ros-controls/ros2_control/issues/3940>`__)
 
 joint_limits
 ************
