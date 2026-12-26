@@ -14,7 +14,9 @@
 
 #include "controller_manager/controller_manager.hpp"
 
+#include <errno.h>
 #include <fmt/compile.h>
+#include <chrono>
 
 #include <algorithm>
 #include <cctype>
@@ -49,6 +51,8 @@
 #include "rclcpp_lifecycle/state.hpp"
 
 #include "controller_manager/controller_manager_parameters.hpp"
+#include "controller_manager/sleeping_policies.hpp"
+#include "realtime_tools/realtime_helpers.hpp"
 
 namespace  // utility
 {
@@ -832,6 +836,23 @@ void ControllerManager::initialize_parameters()
   try
   {
     use_sim_time_ = this->get_parameter("use_sim_time").as_bool();
+    lock_memory_ =
+      this->get_parameter_or<bool>("lock_memory", realtime_tools::has_realtime_kernel());
+    thread_priority_ = this->get_parameter_or<int>("thread_priority", 50);
+
+    rclcpp::Parameter cpu_affinity_param;
+    if (this->get_parameter("cpu_affinity", cpu_affinity_param))
+    {
+      if (cpu_affinity_param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER)
+      {
+        cpu_affinity_ = {static_cast<int>(cpu_affinity_param.as_int())};
+      }
+      else if (cpu_affinity_param.get_type() == rclcpp::ParameterType::PARAMETER_INTEGER_ARRAY)
+      {
+        const auto cpu_affinity_param_array = cpu_affinity_param.as_integer_array();
+        cpu_affinity_.assign(cpu_affinity_param_array.begin(), cpu_affinity_param_array.end());
+      }
+    }
 
     if (!this->has_parameter("overruns.print_warnings"))
     {
@@ -861,6 +882,105 @@ void ControllerManager::initialize_parameters()
       this->get_logger(),
       "Exception thrown while initializing controller manager parameters: %s \n", e.what());
     throw e;
+  }
+}
+
+void ControllerManager::run_control_loop()
+{
+  const ControlLoopTimingConfig timing_config = {
+    .use_sim_time = use_sim_time_,
+    .manage_overruns = this->get_parameter_or<bool>("overruns.manage", true),
+    .expect_blocking_read_write =
+      this->get_parameter_or<bool>("hardware_synchronization.expect_blocking_read_write", false),
+    .minimum_cycle_time =
+      this->get_parameter_or<double>("hardware_synchronization.minimum_cycle_time", 0.0001),
+  };
+  const auto thread_priority = thread_priority_;
+  const auto cpus = cpu_affinity_;
+
+  if (lock_memory_)
+  {
+    const auto lock_result = realtime_tools::lock_memory();
+    if (!lock_result.first)
+    {
+      RCLCPP_WARN(get_logger(), "Unable to lock the memory: '%s'", lock_result.second.c_str());
+    }
+  }
+
+  RCLCPP_INFO(get_logger(), "update rate is %d Hz", get_update_rate());
+  RCLCPP_INFO(
+    get_logger(), "Overruns handling is : %s",
+    timing_config.manage_overruns ? "enabled" : "disabled");
+  RCLCPP_INFO(
+    get_logger(), "Spawning %s RT thread with scheduler priority: %d", get_name(), thread_priority);
+
+  RCLCPP_INFO_EXPRESSION(
+    get_logger(), timing_config.expect_blocking_read_write,
+    "Synchronizing control loop with hardware.");
+
+  const auto controller_manager =
+    std::shared_ptr<ControllerManager>(this, [](ControllerManager *) {});
+  if (!cpus.empty())
+  {
+    const auto affinity_result = realtime_tools::set_current_thread_affinity(cpus);
+    if (!affinity_result.first)
+    {
+      RCLCPP_WARN(
+        get_logger(), "Unable to set the CPU affinity : '%s'", affinity_result.second.c_str());
+    }
+  }
+
+  if (!realtime_tools::configure_sched_fifo(thread_priority))
+  {
+    RCLCPP_WARN(
+      get_logger(),
+      "Could not enable FIFO RT scheduling policy: with error number <%i>(%s). See "
+      "[https://control.ros.org/master/doc/ros2_control/controller_manager/doc/userdoc.html] "
+      "for details on how to enable realtime scheduling.",
+      errno, strerror(errno));
+  }
+  else
+  {
+    RCLCPP_INFO(
+      get_logger(), "Successful set up FIFO RT scheduling policy with priority %i.",
+      thread_priority);
+  }
+
+  const rclcpp::Context::SharedPtr context = this->get_node_base_interface()->get_context();
+  get_clock()->wait_until_started(context);
+  get_clock()->sleep_for(rclcpp::Duration::from_seconds(1.0 / get_update_rate()), context);
+
+  ControlLoopState state;
+  state.period = std::chrono::nanoseconds(1'000'000'000 / get_update_rate());
+  state.previous_time = get_trigger_clock()->now();
+  std::this_thread::sleep_for(state.period);
+  state.next_iteration_time = std::chrono::steady_clock::now();
+  while (rclcpp::ok(context))
+  {
+    const auto current_time = get_trigger_clock()->now();
+    const auto measured_period = current_time - state.previous_time;
+    state.previous_time = current_time;
+
+    read(get_trigger_clock()->now(), measured_period);
+    update(get_trigger_clock()->now(), measured_period);
+    write(get_trigger_clock()->now(), measured_period);
+    state.cycle_end_time = get_trigger_clock()->now();
+
+    if (timing_config.use_sim_time)
+    {
+      if (!sleep_for_sim_time(controller_manager, state))
+      {
+        break;
+      }
+    }
+    else if (timing_config.expect_blocking_read_write)
+    {
+      sleep_for_blocking_read_write(controller_manager, timing_config, state);
+    }
+    else
+    {
+      sleep_for_periodic_cycle(controller_manager, timing_config, state);
+    }
   }
 }
 
@@ -1520,7 +1640,8 @@ controller_interface::return_type ControllerManager::unload_controller(
   RCLCPP_INFO(get_logger(), "Unloading controller: '%s'", controller_name.c_str());
   std::lock_guard<RTControllerListWrapper::controllers_lock_type> guard(
     rt_controllers_wrapper_.controllers_lock_);
-  std::vector<ControllerSpec> & to = rt_controllers_wrapper_.get_unused_list(guard);
+  std::vector<ControllerSpec> & to =
+    rt_controllers_wrapper_.get_unused_list(guard, get_node_base_interface()->get_context());
   const std::vector<ControllerSpec> & from = rt_controllers_wrapper_.get_updated_list(guard);
 
   // Transfers the active controllers over, skipping the one to be removed and the active ones.
@@ -1572,8 +1693,9 @@ controller_interface::return_type ControllerManager::unload_controller(
 
   // Destroys the old controllers list when the realtime thread is finished with it.
   RCLCPP_DEBUG(get_logger(), "Realtime switches over to new controller list");
-  rt_controllers_wrapper_.switch_updated_list(guard);
-  std::vector<ControllerSpec> & new_unused_list = rt_controllers_wrapper_.get_unused_list(guard);
+  rt_controllers_wrapper_.switch_updated_list(guard, get_node_base_interface()->get_context());
+  std::vector<ControllerSpec> & new_unused_list =
+    rt_controllers_wrapper_.get_unused_list(guard, get_node_base_interface()->get_context());
   RCLCPP_DEBUG(get_logger(), "Destruct controller");
   new_unused_list.clear();
   RCLCPP_DEBUG(get_logger(), "Destruct controller finished");
@@ -1922,7 +2044,8 @@ controller_interface::return_type ControllerManager::configure_controller(
 
   std::lock_guard<RTControllerListWrapper::controllers_lock_type> guard(
     rt_controllers_wrapper_.controllers_lock_);
-  std::vector<ControllerSpec> & to = rt_controllers_wrapper_.get_unused_list(guard);
+  std::vector<ControllerSpec> & to =
+    rt_controllers_wrapper_.get_unused_list(guard, get_node_base_interface()->get_context());
   const std::vector<ControllerSpec> & from = rt_controllers_wrapper_.get_updated_list(guard);
 
   // Copy all controllers from the 'from' list to the 'to' list
@@ -1979,9 +2102,9 @@ controller_interface::return_type ControllerManager::configure_controller(
   }
 
   // switch lists
-  rt_controllers_wrapper_.switch_updated_list(guard);
+  rt_controllers_wrapper_.switch_updated_list(guard, get_node_base_interface()->get_context());
   // clear unused list
-  rt_controllers_wrapper_.get_unused_list(guard).clear();
+  rt_controllers_wrapper_.get_unused_list(guard, get_node_base_interface()->get_context()).clear();
 
   return controller_interface::return_type::OK;
 }
@@ -2571,7 +2694,8 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
   }
 
   // copy the controllers spec from the used to the unused list
-  std::vector<ControllerSpec> & to = rt_controllers_wrapper_.get_unused_list(guard);
+  std::vector<ControllerSpec> & to =
+    rt_controllers_wrapper_.get_unused_list(guard, get_node_base_interface()->get_context());
   to = controllers;
 
   // update the claimed interface controller info
@@ -2580,9 +2704,9 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
     strictness, get_logger(), to, message);
 
   // switch lists
-  rt_controllers_wrapper_.switch_updated_list(guard);
+  rt_controllers_wrapper_.switch_updated_list(guard, get_node_base_interface()->get_context());
   // clear unused list
-  rt_controllers_wrapper_.get_unused_list(guard).clear();
+  rt_controllers_wrapper_.get_unused_list(guard, get_node_base_interface()->get_context()).clear();
 
   clear_requests();
 
@@ -2596,7 +2720,8 @@ controller_interface::ControllerInterfaceBaseSharedPtr ControllerManager::add_co
   std::lock_guard<RTControllerListWrapper::controllers_lock_type> guard(
     rt_controllers_wrapper_.controllers_lock_);
 
-  std::vector<ControllerSpec> & to = rt_controllers_wrapper_.get_unused_list(guard);
+  std::vector<ControllerSpec> & to =
+    rt_controllers_wrapper_.get_unused_list(guard, get_node_base_interface()->get_context());
   const std::vector<ControllerSpec> & from = rt_controllers_wrapper_.get_updated_list(guard);
 
   // Copy all controllers from the 'from' list to the 'to' list
@@ -2683,9 +2808,10 @@ controller_interface::ControllerInterfaceBaseSharedPtr ControllerManager::add_co
 
   // Destroys the old controllers list when the realtime thread is finished with it.
   RCLCPP_DEBUG(get_logger(), "Realtime switches over to new controller list");
-  rt_controllers_wrapper_.switch_updated_list(guard);
+  rt_controllers_wrapper_.switch_updated_list(guard, get_node_base_interface()->get_context());
   RCLCPP_DEBUG(get_logger(), "Destruct controller");
-  std::vector<ControllerSpec> & new_unused_list = rt_controllers_wrapper_.get_unused_list(guard);
+  std::vector<ControllerSpec> & new_unused_list =
+    rt_controllers_wrapper_.get_unused_list(guard, get_node_base_interface()->get_context());
   new_unused_list.clear();
   RCLCPP_DEBUG(get_logger(), "Destruct controller finished");
 
@@ -3902,7 +4028,7 @@ ControllerManager::RTControllerListWrapper::update_and_get_used_by_rt_list()
 }
 
 std::vector<ControllerSpec> & ControllerManager::RTControllerListWrapper::get_unused_list(
-  const std::lock_guard<controllers_lock_type> &)
+  const std::lock_guard<controllers_lock_type> &, const rclcpp::Context::SharedPtr & context)
 {
   if (!controllers_lock_.try_lock())
   {
@@ -3911,7 +4037,7 @@ std::vector<ControllerSpec> & ControllerManager::RTControllerListWrapper::get_un
   controllers_lock_.unlock();
   int free_controllers_list = get_other_list(updated_controllers_index_);
 
-  wait_until_rt_not_using(free_controllers_list);
+  wait_until_rt_not_using(free_controllers_list, context);
   return controllers_lists_[free_controllers_list];
 }
 
@@ -3927,7 +4053,7 @@ const std::vector<ControllerSpec> & ControllerManager::RTControllerListWrapper::
 }
 
 void ControllerManager::RTControllerListWrapper::switch_updated_list(
-  const std::lock_guard<controllers_lock_type> &)
+  const std::lock_guard<controllers_lock_type> &, const rclcpp::Context::SharedPtr & context)
 {
   if (!controllers_lock_.try_lock())
   {
@@ -3936,7 +4062,7 @@ void ControllerManager::RTControllerListWrapper::switch_updated_list(
   controllers_lock_.unlock();
   int former_current_controllers_list_ = updated_controllers_index_;
   updated_controllers_index_ = get_other_list(former_current_controllers_list_);
-  wait_until_rt_not_using(former_current_controllers_list_);
+  wait_until_rt_not_using(former_current_controllers_list_, context);
   if (on_switch_callback_)
   {
     on_switch_callback_();
@@ -3956,11 +4082,12 @@ int ControllerManager::RTControllerListWrapper::get_other_list(int index) const
 }
 
 void ControllerManager::RTControllerListWrapper::wait_until_rt_not_using(
-  int index, std::chrono::microseconds sleep_period) const
+  int index, const rclcpp::Context::SharedPtr & context,
+  std::chrono::microseconds sleep_period) const
 {
   while (used_by_realtime_controllers_index_ == index)
   {
-    if (!rclcpp::ok())
+    if (!rclcpp::ok(context))
     {
       throw std::runtime_error("rclcpp interrupted");
     }
