@@ -407,6 +407,12 @@ public:
    */
   void prepare_for_deactivation();
 
+  /**
+   * @brief Resume async update triggers if deactivation leaves the controller active.
+   * @note This method is real-time safe.
+   */
+  void cancel_deactivation();
+
   std::string get_name() const;
 
   /**

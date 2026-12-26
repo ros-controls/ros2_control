@@ -385,6 +385,88 @@ TEST_P(TestControllerManagerWithStrictness, controller_lifecycle)
   EXPECT_EQ(1, test_controller.use_count());
 }
 
+TEST_P(TestControllerManagerWithStrictness, restart_reports_failed_deactivation)
+{
+  using controller_interface::return_type;
+  const auto strictness = GetParam().strictness;
+  const std::string name = test_controller::TEST_CONTROLLER_NAME;
+  auto controller = std::make_shared<test_controller::TestController>();
+  cm_->add_controller(controller, name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+  controller->set_state_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL, {"joint1/position"}});
+
+  ControllerManagerRunner cm_runner(this);
+  ASSERT_EQ(return_type::OK, cm_->configure_controller(name));
+  ASSERT_EQ(return_type::OK, cm_->switch_controller({name}, {}, strictness, true));
+  ASSERT_EQ(1u, controller->activation_count.load());
+
+  ASSERT_EQ(return_type::OK, cm_->switch_controller({name}, {name}, strictness, true));
+  ASSERT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, controller->get_lifecycle_id());
+  ASSERT_EQ(2u, controller->activation_count.load());
+
+  controller->fail_on_deactivate = true;
+  for (const bool activate_asap : {true, false})
+  {
+    SCOPED_TRACE(activate_asap);
+    EXPECT_EQ(
+      return_type::ERROR, cm_->switch_controller({name}, {name}, strictness, activate_asap));
+    EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, controller->get_lifecycle_id());
+    EXPECT_EQ(2u, controller->activation_count.load());
+    EXPECT_EQ(1u, controller->get_state_interface_data().size());
+  }
+}
+
+TEST_P(TestControllerManagerWithStrictness, failed_deactivation_without_restart_releases_interfaces)
+{
+  using controller_interface::return_type;
+  const auto strictness = GetParam().strictness;
+  const std::string name = test_controller::TEST_CONTROLLER_NAME;
+  auto controller = std::make_shared<test_controller::TestController>();
+  cm_->add_controller(controller, name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+  controller->set_state_interface_configuration(
+    {controller_interface::interface_configuration_type::INDIVIDUAL, {"joint1/position"}});
+
+  ControllerManagerRunner cm_runner(this);
+  ASSERT_EQ(return_type::OK, cm_->configure_controller(name));
+  ASSERT_EQ(return_type::OK, cm_->switch_controller({name}, {}, strictness, true));
+  ASSERT_EQ(1u, controller->get_state_interface_data().size());
+
+  controller->fail_on_deactivate = true;
+  EXPECT_EQ(return_type::ERROR, cm_->switch_controller({}, {name}, strictness, true));
+  EXPECT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, controller->get_lifecycle_id());
+  EXPECT_TRUE(controller->get_state_interface_data().empty());
+}
+
+TEST_P(TestControllerManagerWithStrictness, async_updates_resume_after_failed_deactivation)
+{
+  using controller_interface::return_type;
+  const auto strictness = GetParam().strictness;
+  const std::string name = test_controller::TEST_CONTROLLER_NAME;
+  auto controller = std::make_shared<test_controller::TestController>();
+  cm_->add_controller(controller, name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+  controller->get_node()->set_parameter({"is_async", true});
+
+  {
+    ControllerManagerRunner cm_runner(this);
+    ASSERT_EQ(return_type::OK, cm_->configure_controller(name));
+    ASSERT_TRUE(controller->is_async());
+    ASSERT_EQ(return_type::OK, cm_->switch_controller({name}, {}, strictness, true));
+
+    controller->fail_on_deactivate = true;
+    ASSERT_EQ(return_type::ERROR, cm_->switch_controller({name}, {name}, strictness, true));
+    ASSERT_EQ(lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, controller->get_lifecycle_id());
+  }
+
+  controller->wait_for_trigger_update_to_finish();
+  const auto updates_before = controller->internal_counter;
+  for (int i = 0; i < 3; ++i)
+  {
+    ASSERT_EQ(return_type::OK, cm_->update(time_, PERIOD));
+    controller->wait_for_trigger_update_to_finish();
+  }
+  EXPECT_GT(controller->internal_counter, updates_before);
+}
+
 TEST_P(TestControllerManagerWithStrictness, async_controller_lifecycle)
 {
   const auto test_param = GetParam();
