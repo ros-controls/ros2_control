@@ -74,10 +74,10 @@ public:
   void get_cm_status_message(
     const std::string & topic, controller_manager_msgs::msg::ControllerManagerActivity & cm_msg)
   {
-    controller_manager_msgs::msg::ControllerManagerActivity::SharedPtr received_msg;
+    controller_manager_msgs::msg::ControllerManagerActivity::ConstSharedPtr received_msg;
     rclcpp::Node test_node("test_node");
     auto subs_callback =
-      [&](const controller_manager_msgs::msg::ControllerManagerActivity::SharedPtr msg)
+      [&](const controller_manager_msgs::msg::ControllerManagerActivity::ConstSharedPtr msg)
     { received_msg = msg; };
     auto subscription =
       test_node.create_subscription<controller_manager_msgs::msg::ControllerManagerActivity>(
