@@ -212,7 +212,15 @@ hardware_interface
 * The lifecycle ID is cached internally in the controller to avoid calls to get_lifecycle_state() in the real-time control loop. (`#2884 <https://github.com/ros-controls/ros2_control/pull/2884>`__)
 * Handles now also support ``float32``, ``uint8``, ``int8``, ``uint16``, ``int16``, ``uint32``, ``int32`` data types in addition to double and bool. (`#2879 <https://github.com/ros-controls/ros2_control/pull/2879>`__)
 * ``on_error()`` of a hardware component is no longer called a second time when it returns ``FAILURE`` or ``ERROR`` after a failed ``read()``/``write()``. (`#3791 <https://github.com/ros-controls/ros2_control/pull/3791>`__)
+<<<<<<< HEAD
 * The unused and unsupported ``hardware_interface/async_components.hpp`` header (``AsyncComponentThread``) was removed. Asynchronous hardware components are configured through the ``is_async`` parameter of the ``ros2_control`` tag instead. (`#2885 <https://github.com/ros-controls/ros2_control/pull/2885>`__)
+=======
+* Handles now also support ``uint64`` and ``int64`` data types. They are not castable to double and are therefore not included in the introspection. (`#3806 <https://github.com/ros-controls/ros2_control/issues/3806>`__)
+* The new real-time safe ``ResourceManager::has_active_components()`` tells whether any hardware component is ``active``. (`#3825 <https://github.com/ros-controls/ros2_control/pull/3825>`__)
+* A ``TimeWindowStatistics`` type is added next to ``MovingAverageStatistics``: average, minimum, maximum and standard deviation over the samples of the last ``window_duration`` seconds, in constant memory independent of the sample rate. The hardware components collect their read/write periodicity and execution time in it too, exposed as ``HardwareComponentStatisticsData::recent_periodicity`` and ``HardwareComponentStatisticsData::recent_execution_time`` and enabled through ``ResourceManagerParams::hardware_components_statistics_window_duration``. The read and write execution times of asynchronous components are now recorded once per completed read or write, instead of being repeated on every cycle while the async thread is busy or stalled (e.g. with the ``detached`` scheduling policy). (`#3749 <https://github.com/ros-controls/ros2_control/pull/3749>`__)
+* ``sdformat_urdf`` is now a test dependency instead of a runtime dependency, so installs of ``hardware_interface`` no longer pull in SDFormat and the Gazebo libraries. If an SDF robot description fails to parse, the error now points to ``sdformat_urdf``. See the migration guide if you use SDF descriptions without ``gz_ros2_control``. (`#3820 <https://github.com/ros-controls/ros2_control/issues/3820>`__)
+* ``ros2_control_node`` no longer aborts when loading the hardware fails after some interfaces were already imported. It keeps waiting for a corrected robot description. (`#3930 <https://github.com/ros-controls/ros2_control/issues/3930>`__)
+>>>>>>> 36baca2 (Unregister introspection of interfaces when loading the hardware fails (#3940))
 
 joint_limits
 ************

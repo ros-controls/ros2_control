@@ -1323,6 +1323,17 @@ public:
 
   void clear()
   {
+    // The introspection callbacks access the handles, so unregister them before the handles are
+    // destroyed
+    for (const auto & [name, interface] : state_interface_map_)
+    {
+      interface->unregisterIntrospection();
+    }
+    for (const auto & [name, interface] : command_interface_map_)
+    {
+      interface->unregisterIntrospection();
+    }
+
     actuators_.clear();
     sensors_.clear();
     systems_.clear();

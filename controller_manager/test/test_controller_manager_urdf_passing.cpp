@@ -163,6 +163,26 @@ TEST_P(
 
 TEST_P(
   TestControllerManagerWithTestableCM,
+  expect_update_to_work_after_failed_hardware_load_and_be_able_to_submit_new_robot_description)
+{
+  ASSERT_FALSE(cm_->is_resource_manager_initialized());
+  // the last component fails to load, after the interfaces of the others were already imported
+  pass_robot_description_to_cm_and_rm(
+    ros2_control_test_assets::minimal_robot_not_existing_system_plugin);
+  ASSERT_FALSE(cm_->is_resource_manager_initialized());
+
+  // the update publishes the introspection data, it must not access the removed interfaces
+  const auto period = rclcpp::Duration::from_seconds(0.01);
+  ASSERT_NO_THROW(cm_->update(time_, period));
+
+  // correct urdf
+  pass_robot_description_to_cm_and_rm(ros2_control_test_assets::minimal_robot_urdf);
+  ASSERT_TRUE(cm_->is_resource_manager_initialized());
+  ASSERT_NO_THROW(cm_->update(time_, period));
+}
+
+TEST_P(
+  TestControllerManagerWithTestableCM,
   when_starting_broadcaster_expect_error_before_rm_is_initialized_with_robot_description)
 {
   prepare_controller();
