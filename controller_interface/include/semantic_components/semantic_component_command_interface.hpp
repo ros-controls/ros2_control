@@ -64,16 +64,15 @@ public:
    * The function should be used in "command_interface_configuration()" of a controller to provide
    * standardized command interface names semantic component.
    *
-   * Default implementation defined command interfaces as "name/NR" where NR is number
-   * from 0 to size of values;
    * @return list of strings with command interface names for the semantic component.
    */
   const std::vector<std::string> & get_command_interface_names() const { return interface_names_; }
 
   /**
-   * @brief Return all values.
+   * @brief Set all values, in the order of the command interface names.
    *
-   * @return true if it gets all the values, else false (i.e., invalid size or if the method
+   * @param[in] values the values to set, one per command interface.
+   * @return true if it sets all the values, else false (i.e., invalid size or if the method
    * ``hardware_interface::LoanedCommandInterface::set_value`` fails).
    */
   bool set_values(const std::vector<double> & values)

@@ -128,6 +128,12 @@ TEST_F(SemanticComponentInterfaceTest, validate_state_interfaces)
   ASSERT_TRUE(semantic_component_->get_values(temp_values));
   ASSERT_EQ(temp_values, interface_values);
 
+  // a second call with the same vector must overwrite, not append (and not reallocate)
+  const auto * data_ptr = temp_values.data();
+  ASSERT_TRUE(semantic_component_->get_values(temp_values));
+  ASSERT_EQ(temp_values, interface_values);
+  ASSERT_EQ(temp_values.data(), data_ptr);
+
   // release the state_interfaces_
   semantic_component_->release_interfaces();
 
