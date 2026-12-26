@@ -2,6 +2,19 @@
 Changelog for package controller_manager
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
 
+6.15.0 (2026-12-25)
+-------------------
+* Fix deprecated non-const SharedPtr subscription callbacks (`#3934 <https://github.com/ros-controls/ros2_control/issues/3934>`_)
+* Add interface remapping for controllers through the loaned interfaces (`#3880 <https://github.com/ros-controls/ros2_control/issues/3880>`_)
+* Fix hardware_spawner exit status on failed state transitions (`#3779 <https://github.com/ros-controls/ros2_control/issues/3779>`_)
+* Move controller_manager.test_utils to new controller_manager_testing package (`#3849 <https://github.com/ros-controls/ros2_control/issues/3849>`_)
+* Unload controllers that fail to configure in the spawner (`#3899 <https://github.com/ros-controls/ros2_control/issues/3899>`_)
+* Fix statistics use-after-free on failed controller load (`#3879 <https://github.com/ros-controls/ros2_control/issues/3879>`_)
+* Declare controller_interface framework parameters via generate_parameter_library (`#3782 <https://github.com/ros-controls/ros2_control/issues/3782>`_)
+* [CM] fix namespace handling in check_controllers_running (`#3863 <https://github.com/ros-controls/ros2_control/issues/3863>`_)
+* show an error message when a controller update failed (`#3822 <https://github.com/ros-controls/ros2_control/issues/3822>`_)
+* Contributors: Christian Rauch, Christoph Fröhlich, Gordon Stevenson, Sai Kishor Kothakota, Xia Chao, drunktrader, 杨家辉
+
 6.14.0 (2026-11-26)
 -------------------
 * [Diagnostics] Judge periodicity and execution time over a recent time window (`#3749 <https://github.com/ros-controls/ros2_control/issues/3749>`_)
@@ -1018,7 +1031,6 @@ Changelog for package controller_manager
 0.1.3 (2021-01-21)
 ------------------
 * Fix building on macOS with clang (`#292 <https://github.com/ros-controls/ros2_control/issues/292>`_)
-ail.com>
 * Contributors: Karsten Knese
 
 0.1.2 (2021-01-06)
