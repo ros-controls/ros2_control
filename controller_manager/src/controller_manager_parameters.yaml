@@ -23,6 +23,13 @@ controller_manager:
     description: "If true, the controller manager will catch exceptions thrown during the different operations of controllers and hardware components. If false, exceptions will propagate up and will cause the controller manager to crash.",
   }
 
+  allow_non_realtime_cores: {
+    type: bool,
+    default_value: false,
+    read_only: true,
+    description: "If the system reserves CPU cores for real-time work (isolcpus, nohz_full or isolated cgroup v2 partitions), the real-time threads of the controller manager, of async hardware components and of async controllers must run only on these cores. A CPU affinity with other cores is an error. If true, other cores are allowed and a warning is printed. If no CPU affinity is set, the threads are pinned to the reserved cores.",
+  }
+
   hardware_components_initial_state:
     unconfigured: {
       type: string_array,

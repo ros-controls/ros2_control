@@ -17,7 +17,7 @@ The following parameters can be set in the ``ros2_control`` hardware configurati
 Under the ``ros2_control`` tag, a ``properties`` tag can be added to specify the following parameters of the asynchronous hardware component:
 
 * ``thread_priority``: (optional) The priority of the thread that runs the hardware component. The priority is an integer value between 0 and 99. The default value is 50.
-* ``affinity``: (optional) The CPU affinity of the thread that runs the hardware component. The affinity is a list of CPU core IDs. The default value is an empty list, which means that the thread can run on any CPU core.
+* ``affinity``: (optional) The CPU affinity of the thread that runs the hardware component. The affinity is a list of CPU core IDs. The default value is an empty list. Then the thread is pinned to the reserved real-time cores of the system. If the system has no reserved cores, the thread can run on any CPU core. If the system has reserved cores, other cores are allowed only with the controller manager parameter ``allow_non_realtime_cores``.
 * ``scheduling_policy``: (optional) The scheduling policy of the thread that runs the hardware component. The scheduling policy can be one of the following values:
 
   * ``synchronized`` (default): The thread will run synchronized with the main controller_manager thread. The controller_manager is responsible for triggering the read and write calls of the hardware component.
