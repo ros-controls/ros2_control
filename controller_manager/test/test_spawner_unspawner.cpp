@@ -1740,3 +1740,19 @@ TEST_F(TestLoadController, spawner_unload_on_configure_failure)
   ASSERT_EQ(cm_->get_loaded_controllers().size(), 1ul);
   EXPECT_EQ(cm_->get_loaded_controllers()[0].info.name, "ctrl_with_joint1_command_interface");
 }
+
+TEST_F(TestLoadController, spawner_unload_on_kill_unloads_on_configure_failure)
+{
+  const std::string test_file_path =
+    std::string(PARAMETERS_FILE_PATH) + std::string("test_controller_spawner_with_interfaces.yaml");
+
+  ControllerManagerRunner cm_runner(this);
+  // --unload-on-kill takes precedence over --no-unload-on-configure-failure
+  EXPECT_NE(
+    call_spawner(
+      "ctrl_failing_configure -c test_controller_manager --unload-on-kill "
+      "--no-unload-on-configure-failure -p " +
+      test_file_path),
+    0);
+  EXPECT_EQ(cm_->get_loaded_controllers().size(), 0ul);
+}
