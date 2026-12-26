@@ -18,6 +18,7 @@
 #include <array>
 #include <cstdint>
 #include <limits>
+#include <optional>
 #include <string>
 #include <type_traits>
 
@@ -74,7 +75,7 @@ public:
    */
   int8_t get_status() const
   {
-    const auto data = state_interfaces_[0].get().get_optional();
+    const auto data = read_interface(0);
     if (data.has_value())
     {
       return static_cast<int8_t>(data.value());
@@ -89,7 +90,7 @@ public:
    */
   uint16_t get_service() const
   {
-    const auto data = state_interfaces_[1].get().get_optional();
+    const auto data = read_interface(1);
     if (data.has_value())
     {
       return static_cast<uint16_t>(data.value());
@@ -104,7 +105,7 @@ public:
    */
   double get_latitude() const
   {
-    const auto data = state_interfaces_[2].get().get_optional();
+    const auto data = read_interface(2);
     if (data.has_value())
     {
       return data.value();
@@ -119,7 +120,7 @@ public:
    */
   double get_longitude() const
   {
-    const auto data = state_interfaces_[3].get().get_optional();
+    const auto data = read_interface(3);
     if (data.has_value())
     {
       return data.value();
@@ -134,7 +135,7 @@ public:
    */
   double get_altitude() const
   {
-    const auto data = state_interfaces_[4].get().get_optional();
+    const auto data = read_interface(4);
     if (data.has_value())
     {
       return data.value();
@@ -150,11 +151,11 @@ public:
   template <
     typename U = void,
     typename = std::enable_if_t<sensor_option == GPSSensorOption::WithCovariance, U>>
-  const std::array<double, 9> & get_covariance()
+  const std::array<double, 9> & get_covariance() const
   {
-    const auto data_1 = state_interfaces_[5].get().get_optional();
-    const auto data_2 = state_interfaces_[6].get().get_optional();
-    const auto data_3 = state_interfaces_[7].get().get_optional();
+    const auto data_1 = read_interface(5);
+    const auto data_2 = read_interface(6);
+    const auto data_3 = read_interface(7);
     if (data_1.has_value())
     {
       covariance_[0] = data_1.value();
@@ -174,9 +175,9 @@ public:
    * @brief Fills a NavSatFix message from the current values.
    *
    * @param[out] message NavSatFix message from values
-   * @return always returns true
+   * @return true if the state interfaces are assigned, false otherwise
    */
-  bool get_values_as_message(sensor_msgs::msg::NavSatFix & message)
+  bool get_values_as_message(sensor_msgs::msg::NavSatFix & message) const
   {
     message.status.status = get_status();
     message.status.service = get_service();
@@ -189,11 +190,23 @@ public:
       message.position_covariance = get_covariance();
     }
 
-    return true;
+    return state_interfaces_.size() == interface_names_.size();
   }
 
 private:
-  std::array<double, 9> covariance_{{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}};
+  /**
+   * @brief Read the state interface at index, or nullopt if it is not assigned or cannot be read.
+   */
+  std::optional<double> read_interface(std::size_t index) const
+  {
+    if (index >= state_interfaces_.size())
+    {
+      return std::nullopt;
+    }
+    return state_interfaces_[index].get().get_optional();
+  }
+
+  mutable std::array<double, 9> covariance_{{0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0}};
 };
 
 }  // namespace semantic_components

@@ -79,11 +79,11 @@ public:
    * Fill a pose message with current position and orientation from the state interfaces.
    *
    * @param[out] message Pose message from values
-   * @return always returns true
+   * @return true if the state interfaces are assigned, false otherwise
    */
   bool get_values_as_message(geometry_msgs::msg::Pose & message) const
   {
-    update_data_from_interfaces();
+    const bool assigned = update_data_from_interfaces();
 
     message.position.x = data_[0];
     message.position.y = data_[1];
@@ -93,17 +93,22 @@ public:
     message.orientation.z = data_[5];
     message.orientation.w = data_[6];
 
-    return true;
+    return assigned;
   }
 
 private:
   /**
    * @brief Update the data array from the state interfaces.
    * @note This method is thread-safe and non-blocking.
+   * @return false, leaving the data untouched, if the state interfaces are not assigned.
    * @note Each field keeps its last successful reading, or NaN until its first successful read.
    */
-  void update_data_from_interfaces() const
+  bool update_data_from_interfaces() const
   {
+    if (state_interfaces_.size() != data_.size())
+    {
+      return false;
+    }
     for (auto i = 0u; i < data_.size(); ++i)
     {
       const auto data = state_interfaces_[i].get().get_optional();
@@ -112,6 +117,7 @@ private:
         data_[i] = data.value();
       }
     }
+    return true;
   }
 
   /**
