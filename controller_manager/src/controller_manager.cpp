@@ -111,6 +111,16 @@ inline bool is_controller_active(
   return is_controller_active(*controller);
 }
 
+struct RTActivityGuard
+{
+  std::atomic<int> & count;
+  explicit RTActivityGuard(std::atomic<int> & c) : count(c)
+  {
+    count.fetch_add(1, std::memory_order_seq_cst);
+  }
+  ~RTActivityGuard() { count.fetch_sub(1, std::memory_order_seq_cst); }
+};
+
 bool controller_name_compare(const controller_manager::ControllerSpec & a, const std::string & name)
 {
   return a.info.name == name;
@@ -719,10 +729,34 @@ ControllerManager::~ControllerManager()
 bool ControllerManager::shutdown_controllers()
 {
   RCLCPP_INFO(get_logger(), "Shutting down all controllers in the controller manager.");
+  is_shutting_down_.store(true, std::memory_order_seq_cst);
+  {
+    std::lock_guard<std::mutex> switch_guard(switch_params_.mutex);
+  }
+  switch_params_.cv.notify_all();
+
+  // Wait for any active RT update() cycle to finish before taking controllers_lock_ and
+  // deactivating controllers. Done outside controllers_lock_ to avoid deadlock if an in-flight
+  // update calls publish_activity(), and independent of rclcpp::ok() so in-flight execution
+  // finishes before interface release.
+  while (rt_cycles_in_progress_.load(std::memory_order_seq_cst) > 0)
+  {
+    std::this_thread::yield();
+  }
+
   // Shutdown all controllers
   std::lock_guard<RTControllerListWrapper::controllers_lock_type> guard(
     rt_controllers_wrapper_.controllers_lock_);
   std::vector<ControllerSpec> controllers_list = rt_controllers_wrapper_.get_updated_list(guard);
+
+  // Drain any asynchronous controller updates before deactivating controllers
+  for (auto & controller : controllers_list)
+  {
+    if (is_controller_active(controller.c))
+    {
+      controller.c->prepare_for_deactivation();
+    }
+  }
   bool ctrls_shutdown_status = true;
   for (auto & controller : controllers_list)
   {
@@ -749,6 +783,10 @@ bool ControllerManager::shutdown_controllers()
 
 void ControllerManager::init_controller_manager()
 {
+  is_shutting_down_.store(false, std::memory_order_seq_cst);
+  rt_cycles_in_progress_.store(0, std::memory_order_seq_cst);
+  rt_controllers_wrapper_.set_shutdown_sync(&is_shutting_down_, &rt_cycles_in_progress_);
+
   // Initialized activity publisher and diagnostics
   controller_manager_activity_publisher_ =
     create_publisher<controller_manager_msgs::msg::ControllerManagerActivity>(
@@ -1999,6 +2037,73 @@ void ControllerManager::clear_requests()
   switch_params_.deactivate_command_interface_request.clear();
 }
 
+bool ControllerManager::wait_for_controller_switch(std::string & message)
+{
+  const auto fail_switch = [&](const std::string & msg, bool is_shutdown)
+  {
+    message = msg;
+    if (is_shutdown)
+    {
+      RCLCPP_WARN(get_logger(), "%s", message.c_str());
+    }
+    else
+    {
+      RCLCPP_ERROR(get_logger(), "%s", message.c_str());
+    }
+    clear_requests();
+    return false;
+  };
+
+  if (switch_params_.activate_asap)
+  {
+    RCLCPP_DEBUG(get_logger(), "Requested atomic controller switch from realtime loop");
+    std::unique_lock<std::mutex> switch_params_guard(switch_params_.mutex);
+    if (!switch_params_.cv.wait_for(
+          switch_params_guard, switch_params_.timeout,
+          [this] {
+            return !switch_params_.do_switch || is_shutting_down_.load(std::memory_order_seq_cst);
+          }))
+    {
+      return fail_switch(
+        fmt::format(
+          FMT_COMPILE("Switch controller timed out after {} seconds!"),
+          static_cast<double>(switch_params_.timeout.count()) / 1e9),
+        false);
+    }
+    if (is_shutting_down_.load(std::memory_order_seq_cst) && switch_params_.do_switch)
+    {
+      return fail_switch(
+        "Switch controller aborted because controller manager is shutting down.", true);
+    }
+  }
+  else
+  {
+    const auto deadline = std::chrono::steady_clock::now() + switch_params_.timeout;
+    while (!switch_params_.ready_to_switch.load(std::memory_order_acquire))
+    {
+      if (is_shutting_down_.load(std::memory_order_seq_cst))
+      {
+        return fail_switch(
+          "Switch controller aborted because controller manager is shutting down.", true);
+      }
+      if (std::chrono::steady_clock::now() >= deadline)
+      {
+        return fail_switch(
+          fmt::format(
+            FMT_COMPILE("Switch controller timed out after {} seconds!"),
+            static_cast<double>(switch_params_.timeout.count()) / 1e9),
+          false);
+      }
+      // wait for the realtime loop to be ready for switching controllers
+      std::this_thread::yield();
+    }
+    RCLCPP_INFO(get_logger(), "Requested controller switch from non-realtime loop");
+    // This should work as the realtime thread operation is read-only operation
+    manage_switch();
+  }
+  return true;
+}
+
 controller_interface::return_type ControllerManager::switch_controller(
   const std::vector<std::string> & activate_controllers,
   const std::vector<std::string> & deactivate_controllers, int strictness, bool activate_asap,
@@ -2532,42 +2637,9 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
   switch_params_.ready_to_switch.store(false, std::memory_order_release);
   switch_params_.do_switch = true;
   // wait until switch is finished
-  if (switch_params_.activate_asap)
+  if (!wait_for_controller_switch(message))
   {
-    RCLCPP_DEBUG(get_logger(), "Requested atomic controller switch from realtime loop");
-    std::unique_lock<std::mutex> switch_params_guard(switch_params_.mutex);
-    if (!switch_params_.cv.wait_for(
-          switch_params_guard, switch_params_.timeout,
-          [this] { return !switch_params_.do_switch; }))
-    {
-      message = fmt::format(
-        FMT_COMPILE("Switch controller timed out after {} seconds!"),
-        static_cast<double>(switch_params_.timeout.count()) / 1e9);
-      RCLCPP_ERROR(get_logger(), "%s", message.c_str());
-      clear_requests();
-      return controller_interface::return_type::ERROR;
-    }
-  }
-  else
-  {
-    const auto deadline = std::chrono::steady_clock::now() + switch_params_.timeout;
-    while (!switch_params_.ready_to_switch.load(std::memory_order_acquire))
-    {
-      if (std::chrono::steady_clock::now() >= deadline)
-      {
-        message = fmt::format(
-          FMT_COMPILE("Switch controller timed out after {} seconds!"),
-          static_cast<double>(switch_params_.timeout.count()) / 1e9);
-        RCLCPP_ERROR(get_logger(), "%s", message.c_str());
-        clear_requests();
-        return controller_interface::return_type::ERROR;
-      }
-      // wait for the realtime loop to be ready for switching controllers
-      std::this_thread::yield();
-    }
-    RCLCPP_INFO(get_logger(), "Requested controller switch from non-realtime loop");
-    // This should work as the realtime thread operation is read-only operation
-    manage_switch();
+    return controller_interface::return_type::ERROR;
   }
 
   // copy the controllers spec from the used to the unused list
@@ -3544,6 +3616,18 @@ void ControllerManager::manage_switch()
 controller_interface::return_type ControllerManager::update(
   const rclcpp::Time & time, const rclcpp::Duration & period)
 {
+  if (is_shutting_down_.load(std::memory_order_seq_cst))
+  {
+    return controller_interface::return_type::OK;
+  }
+
+  RTActivityGuard rt_guard(rt_cycles_in_progress_);
+
+  if (is_shutting_down_.load(std::memory_order_seq_cst))
+  {
+    return controller_interface::return_type::OK;
+  }
+
   const auto start_time = std::chrono::steady_clock::now();
   execution_time_.switch_time = 0.0;
   execution_time_.switch_chained_mode_time = 0.0;
@@ -3897,8 +3981,9 @@ void ControllerManager::write(const rclcpp::Time & time, const rclcpp::Duration 
 std::vector<ControllerSpec> &
 ControllerManager::RTControllerListWrapper::update_and_get_used_by_rt_list()
 {
-  used_by_realtime_controllers_index_ = updated_controllers_index_;
-  return controllers_lists_[used_by_realtime_controllers_index_];
+  const int updated_idx = updated_controllers_index_.load(std::memory_order_seq_cst);
+  used_by_realtime_controllers_index_.store(updated_idx, std::memory_order_seq_cst);
+  return controllers_lists_[updated_idx];
 }
 
 std::vector<ControllerSpec> & ControllerManager::RTControllerListWrapper::get_unused_list(
@@ -3909,7 +3994,8 @@ std::vector<ControllerSpec> & ControllerManager::RTControllerListWrapper::get_un
     throw std::runtime_error("controllers_lock_ not owned by thread");
   }
   controllers_lock_.unlock();
-  int free_controllers_list = get_other_list(updated_controllers_index_);
+  int free_controllers_list =
+    get_other_list(updated_controllers_index_.load(std::memory_order_seq_cst));
 
   wait_until_rt_not_using(free_controllers_list);
   return controllers_lists_[free_controllers_list];
@@ -3923,7 +4009,7 @@ const std::vector<ControllerSpec> & ControllerManager::RTControllerListWrapper::
     throw std::runtime_error("controllers_lock_ not owned by thread");
   }
   controllers_lock_.unlock();
-  return controllers_lists_[updated_controllers_index_];
+  return controllers_lists_[updated_controllers_index_.load(std::memory_order_seq_cst)];
 }
 
 void ControllerManager::RTControllerListWrapper::switch_updated_list(
@@ -3934,10 +4020,13 @@ void ControllerManager::RTControllerListWrapper::switch_updated_list(
     throw std::runtime_error("controllers_lock_ not owned by thread");
   }
   controllers_lock_.unlock();
-  int former_current_controllers_list_ = updated_controllers_index_;
-  updated_controllers_index_ = get_other_list(former_current_controllers_list_);
+  int former_current_controllers_list_ = updated_controllers_index_.load(std::memory_order_seq_cst);
+  updated_controllers_index_.store(
+    get_other_list(former_current_controllers_list_), std::memory_order_seq_cst);
   wait_until_rt_not_using(former_current_controllers_list_);
-  if (on_switch_callback_)
+  if (
+    on_switch_callback_ &&
+    !(is_shutting_down_ != nullptr && is_shutting_down_->load(std::memory_order_seq_cst)))
   {
     on_switch_callback_();
   }
@@ -3950,6 +4039,13 @@ void ControllerManager::RTControllerListWrapper::set_on_switch_callback(
   on_switch_callback_ = callback;
 }
 
+void ControllerManager::RTControllerListWrapper::set_shutdown_sync(
+  const std::atomic<bool> * shutting_down, const std::atomic<int> * rt_active_count)
+{
+  is_shutting_down_ = shutting_down;
+  rt_cycles_in_progress_ = rt_active_count;
+}
+
 int ControllerManager::RTControllerListWrapper::get_other_list(int index) const
 {
   return (index + 1) % 2;
@@ -3958,10 +4054,22 @@ int ControllerManager::RTControllerListWrapper::get_other_list(int index) const
 void ControllerManager::RTControllerListWrapper::wait_until_rt_not_using(
   int index, std::chrono::microseconds sleep_period) const
 {
-  while (used_by_realtime_controllers_index_ == index)
+  while (used_by_realtime_controllers_index_.load(std::memory_order_seq_cst) == index)
   {
+    if (
+      is_shutting_down_ != nullptr && is_shutting_down_->load(std::memory_order_seq_cst) &&
+      rt_cycles_in_progress_ != nullptr &&
+      rt_cycles_in_progress_->load(std::memory_order_seq_cst) == 0)
+    {
+      return;
+    }
     if (!rclcpp::ok())
     {
+      while (rt_cycles_in_progress_ != nullptr &&
+             rt_cycles_in_progress_->load(std::memory_order_seq_cst) > 0)
+      {
+        std::this_thread::yield();
+      }
       throw std::runtime_error("rclcpp interrupted");
     }
     std::this_thread::sleep_for(sleep_period);

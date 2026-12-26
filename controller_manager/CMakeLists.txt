@@ -255,6 +255,9 @@ if(BUILD_TESTING)
     test_controller_failed_activate
     ros2_control_test_assets::ros2_control_test_assets
   )
+  target_compile_definitions(
+    test_release_interfaces
+    PRIVATE ROS2_CONTROL_STRICT_TIMING_TESTS=$<BOOL:${ROS2_CONTROL_STRICT_TIMING_TESTS}>)
 
   ament_add_gmock(test_spawner_unspawner
     test/test_spawner_unspawner.cpp
