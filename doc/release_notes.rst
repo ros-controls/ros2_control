@@ -122,6 +122,11 @@ controller_manager
 * ``hardware_spawner`` now exits with a nonzero status if any requested component is missing or fails to reach the requested state.
   It still attempts the remaining components. (`#3779 <https://github.com/ros-controls/ros2_control/pull/3779>`__)
 * A controller's ``<controller_name>.stats/*`` statistics are now registered only once it is successfully added, so a failed or duplicate load no longer leaves stale or duplicate entries. Controllers added through ``add_controller`` now also get these statistics. (`#3879 <https://github.com/ros-controls/ros2_control/pull/3879>`__)
+<<<<<<< HEAD
+=======
+* The launch test helpers of ``controller_manager.test_utils`` moved to the new ``controller_manager_testing`` package. ``controller_manager.test_utils`` still re-exports them with a ``FutureWarning`` and will be removed after Lyrical. Then ``controller_manager`` also drops its runtime dependency on ``controller_manager_testing``, so installing it no longer pulls in ``launch_testing_ros`` and ``launch_testing``. See the migration guide. (`#3819 <https://github.com/ros-controls/ros2_control/issues/3819>`__)
+* New parameters ``publish_introspection_data`` and ``publish_statistics`` turn off the publishing on the ``~/introspection_data`` and ``~/statistics`` topics, which saves time in the real-time loop and the CPU usage of the publisher threads. Both are ``true`` by default. (`#3953 <https://github.com/ros-controls/ros2_control/pull/3953>`__)
+>>>>>>> b2a6f8a (Add parameters to disable publishing of introspection data and statistics (#3953))
 
 hardware_interface
 ******************
