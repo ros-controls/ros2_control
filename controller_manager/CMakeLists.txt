@@ -48,16 +48,13 @@ target_link_libraries(controller_manager PUBLIC
                       diagnostic_updater::diagnostic_updater
                       hardware_interface::hardware_interface
                       pluginlib::pluginlib
-                      rcl::rcl
-                      rclcpp::rclcpp
-                      rclcpp_lifecycle::rclcpp_lifecycle
                       realtime_tools::realtime_tools
                       fmt::fmt
                       ${std_msgs_TARGETS}
                       ${controller_manager_msgs_TARGETS}
                       ${diagnostic_msgs_TARGETS}
                       ${lifecycle_msgs_TARGETS}
-                      ${rcl_interfaces_TARGETS})
+                      )
 
 add_executable(ros2_control_node
   src/ros2_control_node.cpp
@@ -103,7 +100,7 @@ if(BUILD_TESTING)
   )
   target_link_libraries(test_chainable_controller PUBLIC
                         controller_manager
-                        realtime_tools::realtime_tools)
+                        )
   pluginlib_export_plugin_description_file(
     controller_interface test/test_chainable_controller/test_chainable_controller.xml)
   install(
@@ -185,7 +182,6 @@ if(BUILD_TESTING)
     test_controller
     test_chainable_controller
     ros2_control_test_assets::ros2_control_test_assets
-    ${controller_manager_msgs_TARGETS}
   )
   set_tests_properties(test_controller_manager_srvs PROPERTIES TIMEOUT 120)
 
@@ -355,6 +351,5 @@ ament_python_install_package(controller_manager
   SCRIPTS_DESTINATION lib/controller_manager
 )
 ament_export_targets(export_controller_manager HAS_LIBRARY_TARGET)
-ament_export_dependencies(${THIS_PACKAGE_INCLUDE_DEPENDS})
 ament_package()
 ament_generate_version_header(${PROJECT_NAME})
