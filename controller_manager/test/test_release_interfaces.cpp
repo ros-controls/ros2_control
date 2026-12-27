@@ -591,6 +591,27 @@ TEST_F(TestReleaseInterfaces, shutdown_controllers_during_pending_switch_no_dead
     lifecycle_msgs::msg::State::PRIMARY_STATE_FINALIZED, controller.c->get_lifecycle_state().id());
 }
 
+TEST_F(TestReleaseInterfaces, shutdown_controllers_during_pending_non_asap_switch_no_deadlock)
+{
+  const std::string controller_name = "test_controller1";
+  ASSERT_NO_THROW(cm_->load_controller(
+    controller_name, test_controller_with_interfaces::TEST_CONTROLLER_WITH_INTERFACES_CLASS_NAME));
+  auto controller = cm_->get_loaded_controllers()[0];
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(controller_name));
+
+  auto switch_future = std::async(
+    std::launch::async, &controller_manager::ControllerManager::switch_controller, cm_,
+    std::vector<std::string>{controller_name}, std::vector<std::string>{}, STRICT, false,
+    rclcpp::Duration::from_seconds(5.0));
+
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+  EXPECT_TRUE(cm_->shutdown_controllers());
+  EXPECT_EQ(controller_interface::return_type::ERROR, switch_future.get());
+  EXPECT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_FINALIZED, controller.c->get_lifecycle_state().id());
+}
+
 TEST_F(TestReleaseInterfaces, shutdown_controllers_during_list_handoff_no_deadlock)
 {
   ASSERT_NO_THROW(cm_->load_controller(
