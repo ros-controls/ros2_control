@@ -19,6 +19,7 @@ controller_interface
 
 controller_manager
 ******************
+* New parameter ``hardware_synchronization.fixed_controller_timestamps`` lets controllers receive timestamps from a nominal timeline anchored at the first blocking read instead of the actual update time, so host arrival jitter does not affect trajectory sampling in hardware-synchronized loops. (`#3830 <https://github.com/ros-controls/ros2_control/issues/3830>`__)
 * The ``bcolors`` class now respects the ``RCUTILS_COLORIZED_OUTPUT`` environment
   variable to automatically disable colors in non-TTY and CI environments.
 * New parameters ``diagnostics.controller_manager.window_duration``, ``diagnostics.controllers.window_duration`` and ``diagnostics.hardware_components.window_duration`` make the periodicity diagnostics (and the execution time diagnostics of the controllers and hardware components) judge the last ``window_duration`` seconds instead of all cycles since startup, so a single slow cycle at bring-up no longer holds the diagnostic in ``WARN`` or ``ERROR`` for the rest of the run. The since-startup statistics are still reported, and the recent ones are added as ``periodicity.recent`` and ``execution_time.recent``. The default ``-1.0`` keeps the previous behavior. (`#3749 <https://github.com/ros-controls/ros2_control/pull/3749>`__)

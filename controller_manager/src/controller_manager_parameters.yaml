@@ -95,6 +95,14 @@ controller_manager:
       manager and this parameter will be removed in future releases. Please use with caution.",
     }
 
+  hardware_synchronization:
+    fixed_controller_timestamps: {
+      type: bool,
+      default_value: false,
+      read_only: true,
+      description: "If true, controller timestamps are taken from a nominal timeline at the controller manager update rate instead of the time at which each update runs. The timeline is anchored when the first blocking read completes and advances by the nearest multiple of the nominal period, so arrival jitter does not affect the timestamps while missed cycles advance them by multiple periods. Typically used together with hardware_synchronization.expect_blocking_read_write.",
+    }
+
   diagnostics:
     controller_manager:
       window_duration: {

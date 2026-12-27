@@ -266,3 +266,33 @@ TEST_F(SleepingPoliciesTest, sleep_for_sim_time_returns_false_when_clock_types_m
 
   EXPECT_FALSE(sleep_for_sim_time(cm_, state));
 }
+
+TEST_F(SleepingPoliciesTest, nominal_timestamp_rounds_to_nearest_cycle)
+{
+  const rclcpp::Time anchor(100, 0, RCL_ROS_TIME);
+  const auto nominal_period = std::chrono::milliseconds(4);
+
+  // 4.1 ms after the anchor is one cycle, not two.
+  auto nominal = controller_manager::advance_nominal_timestamp(
+    anchor, rclcpp::Duration(0, 4'100'000), nominal_period);
+  EXPECT_EQ(nominal.time, anchor + rclcpp::Duration(0, 4'000'000));
+  EXPECT_EQ(nominal.period, rclcpp::Duration(0, 4'000'000));
+
+  // 6 ms after the anchor (e.g. a delayed message) rounds to two cycles.
+  nominal = controller_manager::advance_nominal_timestamp(
+    anchor, rclcpp::Duration(0, 6'000'000), nominal_period);
+  EXPECT_EQ(nominal.time, anchor + rclcpp::Duration(0, 8'000'000));
+  EXPECT_EQ(nominal.period, rclcpp::Duration(0, 8'000'000));
+
+  // More than two periods without a cycle advances by three periods.
+  nominal = controller_manager::advance_nominal_timestamp(
+    anchor, rclcpp::Duration(0, 12'100'000), nominal_period);
+  EXPECT_EQ(nominal.time, anchor + rclcpp::Duration(0, 12'000'000));
+  EXPECT_EQ(nominal.period, rclcpp::Duration(0, 12'000'000));
+
+  // Time before the first nominal cycle still advances exactly one cycle.
+  nominal = controller_manager::advance_nominal_timestamp(
+    anchor, rclcpp::Duration(0, 400'000), nominal_period);
+  EXPECT_EQ(nominal.time, anchor + rclcpp::Duration(0, 4'000'000));
+  EXPECT_EQ(nominal.period, rclcpp::Duration(0, 4'000'000));
+}

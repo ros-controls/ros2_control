@@ -38,6 +38,23 @@ struct ControlLoopState
   std::chrono::nanoseconds period{0};
   rclcpp::Time cycle_end_time;  //< The time when work was done in the current cycle.
 };
+
+/// Timestamp and elapsed period computed on a nominal timeline.
+struct NominalTimestamp
+{
+  rclcpp::Time time;
+  rclcpp::Duration period;
+};
+
+/// Compute the next timestamp on a nominal timeline anchored at @p anchor.
+/**
+ * Rounds @p elapsed (time since the anchor) to the nearest multiple of @p nominal_period,
+ * advancing at least one period. A missed cycle therefore advances the timestamp by multiple
+ * nominal periods while small arrival jitter does not affect it.
+ */
+NominalTimestamp advance_nominal_timestamp(
+  const rclcpp::Time & anchor, const rclcpp::Duration & elapsed,
+  const std::chrono::nanoseconds & nominal_period);
 }  // namespace controller_manager
 
 bool sleep_for_sim_time(
