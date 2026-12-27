@@ -234,6 +234,16 @@ if(BUILD_TESTING)
     DESTINATION lib
   )
 
+  ament_add_gmock(test_interface_remapping
+    test/test_interface_remapping.cpp
+    APPEND_ENV AMENT_PREFIX_PATH=${ament_index_build_path}_$<CONFIG>
+  )
+  target_link_libraries(test_interface_remapping
+    controller_manager
+    test_controller
+    ros2_control_test_assets::ros2_control_test_assets
+  )
+
   ament_add_gmock(test_release_interfaces
     test/test_release_interfaces.cpp
     APPEND_ENV AMENT_PREFIX_PATH=${ament_index_build_path}_$<CONFIG>
@@ -318,6 +328,7 @@ if(BUILD_TESTING)
   ament_add_pytest_test(test_ros2_control_node test/test_ros2_control_node_launch.py)
   ament_add_pytest_test(test_test_utils_shim test/test_test_utils_shim.py)
   ament_add_pytest_test(test_param_file_parsing test/test_param_file_parsing.py)
+  ament_add_pytest_test(test_hardware_spawner_exit_status test/test_hardware_spawner_exit_status.py)
 
   # Now include the launch_utils subfolder
   add_subdirectory(test/test_launch_utils)

@@ -247,6 +247,23 @@ public:
 
   unsigned int get_update_rate() const;
 
+  /**
+   * @brief Command interface remapping parsed from the `remap.command_interfaces` parameter.
+   *
+   * Each parameter entry has the form `"<requested>:=<target>"`. The controller manager claims
+   * `<target>` instead of `<requested>`, and the loan still reports `<requested>`, so the
+   * controller is unaware of the remapping. Parsed on configure.
+   *
+   * @returns map from requested interface name to the interface name that is claimed.
+   */
+  const std::unordered_map<std::string, std::string> & get_command_interfaces_remap() const;
+
+  /**
+   * @brief State interface remapping parsed from the `remap.state_interfaces` parameter.
+   * @see get_command_interfaces_remap()
+   */
+  const std::unordered_map<std::string, std::string> & get_state_interfaces_remap() const;
+
   bool is_async() const;
 
   const std::string & get_robot_description() const;

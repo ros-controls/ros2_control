@@ -15,3 +15,14 @@ controller_interface_base:
     read_only: true,
     description: "The controller plugin type, e.g., ``joint_state_broadcaster/JointStateBroadcaster``. The spawner reads it from the controller's section of the parameter file and sets it on the controller manager as ``<controller_name>.type``. It is empty unless set in the controller's own section of the parameter file. The controller itself does not use it; it is declared so the parameter file can be documented and validated.",
   }
+  remap:
+    command_interfaces: {
+      type: string_array,
+      default_value: [],
+      description: "Command interfaces the controller manager claims in place of the ones the controller requests, as entries ``<requested>:=<prefix>/<interface>``, e.g. ``joint1/effort:=joint1/torque``. Malformed entries or a requested interface listed more than once make the configure transition fail. Read during the configure transition.",
+    }
+    state_interfaces: {
+      type: string_array,
+      default_value: [],
+      description: "Same as ``remap.command_interfaces``, for state interfaces.",
+    }
