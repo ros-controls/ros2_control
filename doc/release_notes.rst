@@ -122,6 +122,7 @@ controller_manager
 * ``hardware_spawner`` now exits with a nonzero status if any requested component is missing or fails to reach the requested state.
   It still attempts the remaining components. (`#3779 <https://github.com/ros-controls/ros2_control/pull/3779>`__)
 * A controller's ``<controller_name>.stats/*`` statistics are now registered only once it is successfully added, so a failed or duplicate load no longer leaves stale or duplicate entries. Controllers added through ``add_controller`` now also get these statistics. (`#3879 <https://github.com/ros-controls/ros2_control/pull/3879>`__)
+* New parameters ``publish_introspection_data`` and ``publish_statistics`` turn off the publishing on the ``~/introspection_data`` and ``~/statistics`` topics, which saves time in the real-time loop and the CPU usage of the publisher threads. Both are ``true`` by default. (`#3953 <https://github.com/ros-controls/ros2_control/pull/3953>`__)
 
 hardware_interface
 ******************
