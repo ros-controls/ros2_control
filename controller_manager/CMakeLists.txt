@@ -274,6 +274,7 @@ if(BUILD_TESTING)
   )
   target_link_libraries(test_hardware_management_srvs
     controller_manager
+    test_chainable_controller
     test_controller
     ros2_control_test_assets::ros2_control_test_assets
     ${controller_manager_msgs_TARGETS}

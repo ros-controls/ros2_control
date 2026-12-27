@@ -90,27 +90,13 @@ inline bool is_controller_active(
   return is_controller_active(*controller);
 }
 
-/// Returns true if the target state takes a hardware component out of the active state.
-/**
- * The target state is given either by its id or, if the id is not set, by its label, see
- * ResourceManager::set_component_state().
- */
-bool is_hardware_deactivation_target(const rclcpp_lifecycle::State & target_state)
+bool matches_hardware_target(
+  const rclcpp_lifecycle::State & target_state, uint8_t id, const char * label)
 {
-  using lifecycle_msgs::msg::State;
-  switch (target_state.id())
-  {
-    case State::PRIMARY_STATE_INACTIVE:
-    case State::PRIMARY_STATE_UNCONFIGURED:
-    case State::PRIMARY_STATE_FINALIZED:
-      return true;
-    case State::PRIMARY_STATE_UNKNOWN:
-      return target_state.label() == hardware_interface::lifecycle_state_names::INACTIVE ||
-             target_state.label() == hardware_interface::lifecycle_state_names::UNCONFIGURED ||
-             target_state.label() == hardware_interface::lifecycle_state_names::FINALIZED;
-    default:
-      return false;
-  }
+  // ResourceManager::set_component_state() resolves the label only when no ID was supplied.
+  return target_state.id() == id ||
+         (target_state.id() == lifecycle_msgs::msg::State::PRIMARY_STATE_UNKNOWN &&
+          target_state.label() == label);
 }
 
 bool controller_name_compare(const controller_manager::ControllerSpec & a, const std::string & name)
@@ -3271,96 +3257,71 @@ void ControllerManager::set_hardware_component_state_srv_cb(
     // the ternary operator is needed because label in State constructor cannot be an empty string
     request->target_state.label.empty() ? "-" : request->target_state.label);
 
-  const bool hardware_is_active = hw_components_info[request->name].state.id() ==
-                                  lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE;
+  using hardware_interface::lifecycle_state_names::FINALIZED;
+  using hardware_interface::lifecycle_state_names::INACTIVE;
+  using hardware_interface::lifecycle_state_names::UNCONFIGURED;
+  using lifecycle_msgs::msg::State;
+  const auto & component = hw_components_info.at(request->name);
+  const auto current_state_id = component.state.id();
+  const bool deactivates_hardware =
+    current_state_id == State::PRIMARY_STATE_ACTIVE &&
+    matches_hardware_target(target_state, State::PRIMARY_STATE_INACTIVE, INACTIVE);
+  const bool removes_interfaces =
+    (current_state_id == State::PRIMARY_STATE_ACTIVE ||
+     current_state_id == State::PRIMARY_STATE_INACTIVE) &&
+    (matches_hardware_target(target_state, State::PRIMARY_STATE_UNCONFIGURED, UNCONFIGURED) ||
+     matches_hardware_target(target_state, State::PRIMARY_STATE_FINALIZED, FINALIZED));
 
-  // A component that is asked to leave the active state stops providing its interfaces, so the
-  // controllers that depend on it have to be deactivated. This mirrors what the read()/write()
-  // paths do when hardware reports a self-deactivation.
-  //
-  // The order matters: the controllers are stopped *before* the component is transitioned.
-  // Deactivating them afterwards does not work for the targets that drop the interfaces from the
-  // available list (unconfigured and finalized go through cleanup/shutdown), because
-  // prepare_command_mode_switch() rejects a stop-request for interfaces that are not available any
-  // more and the controllers stay active on interfaces that no longer exist. inactive happened to
-  // work only because deactivate_hardware() leaves the interfaces in place.
-  //
-  // The switch is requested through switch_controller() and not by calling deactivate_controllers()
-  // directly: this service callback does not run in the real-time thread, so the request has to go
-  // through the regular handshake which makes the real-time loop skip the controllers while they
-  // are being deactivated.
-  // Only the states that actually leave the active state are considered, so that an invalid or
-  // unknown target does not stop the controllers before the component is told about it.
-  if (hardware_is_active && is_hardware_deactivation_target(target_state))
+  // Switch while the interfaces are still available. Inactive hardware keeps state interfaces,
+  // so readers such as joint state broadcasters only have to stop for cleanup or shutdown.
+  if (deactivates_hardware || removes_interfaces)
   {
-    // Only the controllers that command this component have to be stopped. The component stops
-    // accepting commands once it leaves the active state, so a controller that keeps writing to it
-    // would drive hardware that is no longer listening. A controller that only reads the
-    // component's state interfaces keeps working and is left alone, which is also what
-    // ros2_control_demo_example_13 relies on: the joint state broadcasters must survive the
-    // transition of the hardware they read from.
-    //
-    // The cache in the resource manager is append-only, so it also lists controllers that have
-    // been deactivated or unloaded again in the meantime. Only the ones that are active right now
-    // are of interest: switch_controller() reports an unknown controller name as an error and
-    // BEST_EFFORT only tolerates that while the request still holds another name, so a stale entry
-    // would make the service refuse to touch a component that nothing is using any more.
-    const auto & component_command_interfaces =
-      hw_components_info.at(request->name).command_interfaces;
-
-    const auto active_controllers_of_component = [this, &request, &component_command_interfaces]()
+    const auto uses_interface = [](const auto & used, const auto & provided)
     {
-      const auto & loaded_controllers = get_loaded_controllers();
-      std::vector<std::string> controller_names;
-      for (const auto & controller_name :
-           resource_manager_->get_cached_controllers_to_hardware(request->name))
-      {
-        auto controller_it = std::find_if(
-          loaded_controllers.begin(), loaded_controllers.end(),
-          std::bind(controller_name_compare, std::placeholders::_1, controller_name));
-        if (controller_it == loaded_controllers.end() || !is_controller_active(*controller_it->c))
-        {
-          continue;
-        }
-
-        const auto commanded_interfaces =
-          get_command_interfaces_names(controller_it->c, resource_manager_);
-        const bool commands_this_component = std::any_of(
-          commanded_interfaces.begin(), commanded_interfaces.end(),
-          [&component_command_interfaces](const std::string & interface_name)
-          {
-            return std::find(
-                     component_command_interfaces.begin(), component_command_interfaces.end(),
-                     interface_name) != component_command_interfaces.end();
-          });
-        if (commands_this_component)
-        {
-          controller_names.push_back(controller_name);
-        }
-      }
-      return controller_names;
+      return std::any_of(
+        used.begin(), used.end(), [&provided](const auto & name)
+        { return std::find(provided.begin(), provided.end(), name) != provided.end(); });
     };
 
-    const auto controllers_to_deactivate = active_controllers_of_component();
+    const auto loaded_controllers = get_loaded_controllers();
+    std::vector<std::string> controllers_to_deactivate;
+    // The cache also includes controllers that have since stopped or been unloaded.
+    for (const auto & controller_name :
+         resource_manager_->get_cached_controllers_to_hardware(request->name))
+    {
+      const auto controller = std::find_if(
+        loaded_controllers.begin(), loaded_controllers.end(),
+        std::bind(controller_name_compare, std::placeholders::_1, controller_name));
+      if (controller == loaded_controllers.end() || !is_controller_active(controller->c))
+      {
+        continue;
+      }
+      if (
+        uses_interface(
+          get_command_interfaces_names(controller->c, resource_manager_),
+          component.command_interfaces) ||
+        (removes_interfaces && uses_interface(
+                                 get_state_interfaces_names(controller->c, resource_manager_),
+                                 component.state_interfaces)))
+      {
+        controllers_to_deactivate.push_back(controller_name);
+      }
+    }
+
     if (!controllers_to_deactivate.empty())
     {
       RCLCPP_INFO(
         get_logger(),
-        "Deactivating the following controllers as their hardware component '%s' is leaving the "
-        "active state: [%s]",
+        "Deactivating the following controllers before changing the state of '%s': [%s]",
         request->name.c_str(),
         fmt::format("{}", fmt::join(controllers_to_deactivate, ", ")).c_str());
 
-      // BEST_EFFORT: controllers that are already inactive are dropped from the request instead of
-      // failing the whole switch, which matches the behaviour of the read()/write() paths.
-      //
-      // The component is not transitioned when the controllers cannot be stopped, otherwise it
-      // would end up in the state this is meant to prevent: a component without interfaces that
-      // controllers still hold.
+      // Use the regular RT handshake and keep the hardware in its current state if any
+      // controller cannot be stopped, for example because a preceding controller is active.
       if (
         switch_controller(
           {}, controllers_to_deactivate,
-          controller_manager_msgs::srv::SwitchController::Request::BEST_EFFORT) !=
+          controller_manager_msgs::srv::SwitchController::Request::STRICT) !=
         controller_interface::return_type::OK)
       {
         RCLCPP_ERROR(

@@ -24,6 +24,7 @@
 #include "hardware_interface/types/lifecycle_state_names.hpp"
 #include "lifecycle_msgs/msg/state.hpp"
 #include "rclcpp/parameter.hpp"
+#include "test_chainable_controller/test_chainable_controller.hpp"
 #include "test_controller/test_controller.hpp"
 
 using ::testing::_;
@@ -388,7 +389,7 @@ public:
   /// Loads the test controller with state interfaces only and activates it.
   /**
    * joint1/position is read from TestActuatorHardware. The controller holds no command interface,
-   * so it does not send anything into the component and has to survive its deactivation.
+   * so it survives deactivation while the state interfaces remain available.
    */
   void load_and_activate_state_only_controller()
   {
@@ -543,6 +544,74 @@ TEST_F(
     }));
 
   expect_controller_active();
+}
+
+TEST_F(
+  TestControllerManagerHWManagementSrvsWithoutParams,
+  hardware_cleanup_stops_state_only_controller_on_inactive_component)
+{
+  load_and_activate_state_only_controller();
+  ASSERT_TRUE(set_hardware_component_state(TEST_ACTUATOR_HARDWARE_NAME, 0, INACTIVE));
+  expect_controller_active();
+
+  ASSERT_TRUE(set_hardware_component_state(TEST_ACTUATOR_HARDWARE_NAME, 0, UNCONFIGURED));
+  expect_controller_stopped();
+}
+
+TEST_F(
+  TestControllerManagerHWManagementSrvsWithoutParams, hardware_shutdown_stops_state_only_controller)
+{
+  load_and_activate_state_only_controller();
+
+  ASSERT_TRUE(set_hardware_component_state(
+    TEST_ACTUATOR_HARDWARE_NAME, LFC_STATE::PRIMARY_STATE_FINALIZED, FINALIZED));
+  expect_controller_stopped();
+}
+
+TEST_F(
+  TestControllerManagerHWManagementSrvsWithoutParams,
+  hardware_cleanup_rejects_stopping_reader_with_active_preceding_controller)
+{
+  const std::string reader_name = "chainable_reader";
+  const std::string preceding_name = "preceding_controller";
+  const auto individual = controller_interface::interface_configuration_type::INDIVIDUAL;
+  auto reader = std::make_shared<test_chainable_controller::TestChainableController>();
+  reader->set_state_interface_configuration({individual, {"joint1/position"}});
+  reader->set_reference_interface_names({"reference"});
+  ASSERT_NE(
+    nullptr, cm_->add_controller(
+               reader, reader_name, test_chainable_controller::TEST_CONTROLLER_CLASS_NAME));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(reader_name));
+
+  auto preceding = std::make_shared<test_controller::TestController>();
+  preceding->set_command_interface_configuration({individual, {reader_name + "/reference"}});
+  ASSERT_NE(
+    nullptr,
+    cm_->add_controller(preceding, preceding_name, test_controller::TEST_CONTROLLER_CLASS_NAME));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(preceding_name));
+  const auto strict_switch = controller_manager_msgs::srv::SwitchController::Request::STRICT;
+  ASSERT_EQ(
+    controller_interface::return_type::OK,
+    cm_->switch_controller(
+      {reader_name, preceding_name}, {}, strict_switch, true, rclcpp::Duration(0, 0)));
+
+  // BEST_EFFORT reports success even when the reader cannot be stopped.
+  ASSERT_EQ(
+    controller_interface::return_type::OK,
+    cm_->switch_controller({}, {reader_name}, BEST_EFFORT, true, rclcpp::Duration(0, 0)));
+  ASSERT_EQ(reader->get_lifecycle_id(), LFC_STATE::PRIMARY_STATE_ACTIVE);
+
+  // The hardware service must reject the transition while that same stop is blocked.
+  EXPECT_FALSE(set_hardware_component_state(TEST_ACTUATOR_HARDWARE_NAME, 0, UNCONFIGURED));
+  EXPECT_EQ(reader->get_lifecycle_id(), LFC_STATE::PRIMARY_STATE_ACTIVE);
+  EXPECT_EQ(preceding->get_lifecycle_id(), LFC_STATE::PRIMARY_STATE_ACTIVE);
+
+  // After stopping the preceding controller, the same request can stop the reader and clean up.
+  ASSERT_EQ(
+    controller_interface::return_type::OK,
+    cm_->switch_controller({}, {preceding_name}, strict_switch, true, rclcpp::Duration(0, 0)));
+  ASSERT_TRUE(set_hardware_component_state(TEST_ACTUATOR_HARDWARE_NAME, 0, UNCONFIGURED));
+  EXPECT_EQ(reader->get_lifecycle_id(), LFC_STATE::PRIMARY_STATE_INACTIVE);
 }
 
 // The same has to hold for the targets that also remove the component's interfaces from the
