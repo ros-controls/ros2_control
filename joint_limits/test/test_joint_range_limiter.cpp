@@ -20,6 +20,7 @@
 #include <cmath>
 #include <limits>
 #include "joint_limits/joint_limits_helpers.hpp"
+#include "rclcpp/node_options.hpp"
 #include "test_joint_limiter.hpp"
 
 TEST_F(JointSaturationLimiterTest, when_loading_limiter_plugin_expect_loaded)
@@ -913,6 +914,246 @@ TEST_F(JointSaturationLimiterTest, when_switching_command_interface_expect_no_ba
   desired_state_.position = M_PI * 2.0;  // outside limits
   EXPECT_NO_THROW(joint_limiter_->enforce(actual_state_, desired_state_, period));
   EXPECT_LE(desired_state_.position.value(), limits.max_position);
+}
+
+TEST_F(JointSaturationLimiterTest, parameters_tighten_hardware_limits)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({
+    rclcpp::Parameter("joint_limits.foo_joint.has_position_limits", true),
+    rclcpp::Parameter("joint_limits.foo_joint.min_position", -0.5),
+    rclcpp::Parameter("joint_limits.foo_joint.max_position", 0.5),
+    rclcpp::Parameter("joint_limits.foo_joint.has_velocity_limits", true),
+    rclcpp::Parameter("joint_limits.foo_joint.max_velocity", 1.0),
+    rclcpp::Parameter("joint_limits.foo_joint.has_effort_limits", true),
+    rclcpp::Parameter("joint_limits.foo_joint.max_effort", 100.0),  // looser than hardware
+  });
+  node_ = std::make_shared<rclcpp::Node>("joint_limits_tighten_test", options);
+  ASSERT_TRUE(Load());
+
+  joint_limits::JointLimits limits;
+  limits.has_position_limits = true;
+  limits.min_position = -1.0;
+  limits.max_position = 1.0;
+  limits.has_velocity_limits = true;
+  limits.max_velocity = 2.0;
+  limits.has_effort_limits = true;
+  limits.max_effort = 20.0;
+
+  joint_names_ = {"foo_joint"};
+  last_commanded_state_ = {};
+  last_commanded_state_.joint_name = "foo_joint";
+  last_commanded_state_.position = 0.0;
+  last_commanded_state_.velocity = 0.0;
+  last_commanded_state_.acceleration = 0.0;
+  last_commanded_state_.effort = 0.0;
+
+  ASSERT_TRUE(joint_limiter_->init(
+    joint_names_, {limits}, std::vector<joint_limits::SoftJointLimits>(),
+    node_->get_node_parameters_interface(), node_->get_node_logging_interface()));
+  ASSERT_TRUE(joint_limiter_->configure(last_commanded_state_));
+
+  // Position limit is tightened from 1.0 to 0.5, velocity from 2.0 to 1.0.
+  desired_state_ = {};
+  actual_state_ = {};
+  desired_state_.position = 0.8;
+  ASSERT_TRUE(joint_limiter_->enforce(actual_state_, desired_state_, rclcpp::Duration(1, 0)));
+  EXPECT_NEAR(desired_state_.position.value(), 0.5, COMMON_THRESHOLD);
+}
+
+TEST_F(JointSaturationLimiterTest, runtime_parameters_only_tighten_hardware_limits)
+{
+  SetupNode("joint_limits_runtime_params_test");
+  ASSERT_TRUE(Load());
+
+  joint_limits::JointLimits limits;
+  limits.has_position_limits = true;
+  limits.min_position = -1.0;
+  limits.max_position = 1.0;
+
+  joint_names_ = {"foo_joint"};
+  last_commanded_state_ = {};
+  last_commanded_state_.joint_name = "foo_joint";
+  last_commanded_state_.position = 0.0;
+  last_commanded_state_.velocity = 0.0;
+  last_commanded_state_.acceleration = 0.0;
+  last_commanded_state_.effort = 0.0;
+
+  ASSERT_TRUE(joint_limiter_->init(
+    joint_names_, {limits}, std::vector<joint_limits::SoftJointLimits>(),
+    node_->get_node_parameters_interface(), node_->get_node_logging_interface()));
+  ASSERT_TRUE(joint_limiter_->configure(last_commanded_state_));
+
+  auto result =
+    node_->set_parameter(rclcpp::Parameter("joint_limits.foo_joint.max_position", 0.25));
+  ASSERT_TRUE(result.successful) << result.reason;
+  desired_state_ = {};
+  actual_state_ = {};
+  desired_state_.position = 0.8;
+  ASSERT_TRUE(joint_limiter_->enforce(actual_state_, desired_state_, rclcpp::Duration(1, 0)));
+  EXPECT_NEAR(desired_state_.position.value(), 0.25, COMMON_THRESHOLD);
+
+  // Loosening beyond the hardware limit is rejected and the current limit stays active.
+  result = node_->set_parameter(rclcpp::Parameter("joint_limits.foo_joint.max_position", 2.0));
+  EXPECT_FALSE(result.successful);
+  desired_state_ = {};
+  actual_state_ = {};
+  desired_state_.position = 0.8;
+  ASSERT_TRUE(joint_limiter_->enforce(actual_state_, desired_state_, rclcpp::Duration(1, 0)));
+  EXPECT_NEAR(desired_state_.position.value(), 0.25, COMMON_THRESHOLD);
+}
+
+TEST_F(JointSaturationLimiterTest, runtime_invalid_parameters_are_rejected)
+{
+  SetupNode("joint_limits_invalid_runtime_params_test");
+  ASSERT_TRUE(Load());
+
+  joint_limits::JointLimits limits;
+  limits.has_position_limits = true;
+  limits.min_position = -1.0;
+  limits.max_position = 1.0;
+  limits.has_velocity_limits = true;
+  limits.max_velocity = 2.0;
+
+  joint_names_ = {"foo_joint"};
+  last_commanded_state_ = {};
+  last_commanded_state_.joint_name = "foo_joint";
+  last_commanded_state_.position = 0.0;
+
+  ASSERT_TRUE(joint_limiter_->init(
+    joint_names_, {limits}, std::vector<joint_limits::SoftJointLimits>(),
+    node_->get_node_parameters_interface(), node_->get_node_logging_interface()));
+  ASSERT_TRUE(joint_limiter_->configure(last_commanded_state_));
+
+  // A set that contains an invalid value is rejected as a whole, so the tightened position
+  // from the same request does not take effect either.
+  auto atomic_result = node_->set_parameters_atomically({
+    rclcpp::Parameter("joint_limits.foo_joint.max_position", 0.25),
+    rclcpp::Parameter("joint_limits.foo_joint.max_velocity", -1.0),
+  });
+  EXPECT_FALSE(atomic_result.successful);
+  EXPECT_THAT(atomic_result.reason, ::testing::HasSubstr("must not be negative"));
+  EXPECT_DOUBLE_EQ(node_->get_parameter("joint_limits.foo_joint.max_position").as_double(), 1.0);
+  EXPECT_DOUBLE_EQ(node_->get_parameter("joint_limits.foo_joint.max_velocity").as_double(), 2.0);
+
+  // Setting only the invalid value is rejected as well.
+  auto result = node_->set_parameters({
+    rclcpp::Parameter("joint_limits.foo_joint.max_velocity", -1.0),
+  });
+  ASSERT_EQ(result.size(), 1u);
+  EXPECT_FALSE(result[0].successful);
+
+  desired_state_ = {};
+  actual_state_ = {};
+  desired_state_.position = 1.5;
+  ASSERT_TRUE(joint_limiter_->enforce(actual_state_, desired_state_, rclcpp::Duration(1, 0)));
+  EXPECT_NEAR(desired_state_.position.value(), 1.0, COMMON_THRESHOLD);
+
+  // Inverted position bounds are rejected.
+  atomic_result = node_->set_parameters_atomically({
+    rclcpp::Parameter("joint_limits.foo_joint.min_position", 0.8),
+    rclcpp::Parameter("joint_limits.foo_joint.max_position", 0.2),
+  });
+  EXPECT_FALSE(atomic_result.successful);
+  EXPECT_THAT(atomic_result.reason, ::testing::HasSubstr("must be lower than"));
+
+  // NaN position bounds are rejected.
+  result = node_->set_parameters({
+    rclcpp::Parameter(
+      "joint_limits.foo_joint.max_position", std::numeric_limits<double>::quiet_NaN()),
+  });
+  ASSERT_EQ(result.size(), 1u);
+  EXPECT_FALSE(result[0].successful);
+}
+
+TEST_F(JointSaturationLimiterTest, startup_loosening_parameters_are_clamped_to_hardware_limits)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({
+    rclcpp::Parameter("joint_limits.foo_joint.max_position", 2.0),
+    rclcpp::Parameter("joint_limits.foo_joint.max_velocity", 1.0),
+  });
+  node_ = std::make_shared<rclcpp::Node>("joint_limits_startup_clamp_test", options);
+  ASSERT_TRUE(Load());
+
+  joint_limits::JointLimits limits;
+  limits.has_position_limits = true;
+  limits.min_position = -1.0;
+  limits.max_position = 1.0;
+  limits.has_velocity_limits = true;
+  limits.max_velocity = 2.0;
+
+  joint_names_ = {"foo_joint"};
+  last_commanded_state_ = {};
+  last_commanded_state_.joint_name = "foo_joint";
+  last_commanded_state_.position = 0.0;
+
+  ASSERT_TRUE(joint_limiter_->init(
+    joint_names_, {limits}, std::vector<joint_limits::SoftJointLimits>(),
+    node_->get_node_parameters_interface(), node_->get_node_logging_interface()));
+  ASSERT_TRUE(joint_limiter_->configure(last_commanded_state_));
+
+  // Position limit from the hardware applies, not the looser requested one.
+  desired_state_ = {};
+  actual_state_ = {};
+  desired_state_.position = 10.0;
+  ASSERT_TRUE(joint_limiter_->enforce(actual_state_, desired_state_, rclcpp::Duration(1, 0)));
+  EXPECT_NEAR(desired_state_.position.value(), 1.0, COMMON_THRESHOLD);
+
+  // The stricter velocity request (1.0 * 0.25 s = 0.25) applies.
+  joint_limiter_->reset_internals();
+  ASSERT_TRUE(joint_limiter_->configure(last_commanded_state_));
+  desired_state_ = {};
+  actual_state_ = {};
+  desired_state_.position = 3.0;
+  ASSERT_TRUE(
+    joint_limiter_->enforce(actual_state_, desired_state_, rclcpp::Duration(0, 250000000)));
+  EXPECT_NEAR(desired_state_.position.value(), 0.25, COMMON_THRESHOLD);
+}
+
+TEST_F(JointSaturationLimiterTest, startup_invalid_parameters_use_hardware_limits)
+{
+  rclcpp::NodeOptions options;
+  options.parameter_overrides({
+    rclcpp::Parameter("joint_limits.foo_joint.min_position", 0.8),
+    rclcpp::Parameter("joint_limits.foo_joint.max_position", 0.2),
+    rclcpp::Parameter("joint_limits.foo_joint.max_velocity", 0.5),
+  });
+  node_ = std::make_shared<rclcpp::Node>("joint_limits_startup_invalid_test", options);
+  ASSERT_TRUE(Load());
+
+  joint_limits::JointLimits limits;
+  limits.has_position_limits = true;
+  limits.min_position = -1.0;
+  limits.max_position = 1.0;
+  limits.has_velocity_limits = true;
+  limits.max_velocity = 2.0;
+
+  joint_names_ = {"foo_joint"};
+  last_commanded_state_ = {};
+  last_commanded_state_.joint_name = "foo_joint";
+  last_commanded_state_.position = 0.0;
+
+  ASSERT_TRUE(joint_limiter_->init(
+    joint_names_, {limits}, std::vector<joint_limits::SoftJointLimits>(),
+    node_->get_node_parameters_interface(), node_->get_node_logging_interface()));
+  ASSERT_TRUE(joint_limiter_->configure(last_commanded_state_));
+
+  desired_state_ = {};
+  actual_state_ = {};
+  desired_state_.position = 1.5;
+  ASSERT_TRUE(joint_limiter_->enforce(actual_state_, desired_state_, rclcpp::Duration(10, 0)));
+  EXPECT_NEAR(desired_state_.position.value(), 1.0, COMMON_THRESHOLD);
+
+  // The invalid position bounds fall back to the hardware limits, the valid velocity
+  // request still applies.
+  joint_limiter_->reset_internals();
+  ASSERT_TRUE(joint_limiter_->configure(last_commanded_state_));
+  desired_state_ = {};
+  actual_state_ = {};
+  desired_state_.position = 3.0;
+  ASSERT_TRUE(joint_limiter_->enforce(actual_state_, desired_state_, rclcpp::Duration(1, 0)));
+  EXPECT_NEAR(desired_state_.position.value(), 0.5, COMMON_THRESHOLD);
 }
 
 int main(int argc, char ** argv)

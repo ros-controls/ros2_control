@@ -49,7 +49,34 @@ If joint limits are active for a specific interface, the controller_manger will 
 
 Configuration of Limits
 ########################
-tba
+With ``enforce_command_limits`` enabled, the controller manager declares hard limit parameters for every joint with limiters:
+
+* ``joint_limits.<joint>.has_position_limits``, ``min_position``, ``max_position``
+* ``joint_limits.<joint>.has_velocity_limits``, ``max_velocity``
+* ``joint_limits.<joint>.has_acceleration_limits``, ``max_acceleration``
+* ``joint_limits.<joint>.has_deceleration_limits``, ``max_deceleration``
+* ``joint_limits.<joint>.has_jerk_limits``, ``max_jerk``
+* ``joint_limits.<joint>.has_effort_limits``, ``max_effort``
+* ``joint_limits.<joint>.angle_wraparound``
+
+Their defaults are the limits from the robot description. Parameters can only tighten those limits:
+decreasing maximum values, moving position bounds inwards, or adding limits that were not present in the robot description.
+Requests that would loosen a limit are clamped at startup and rejected by the parameter callback at runtime.
+Values that cannot be used (non-finite position bounds, ``min_position >= max_position``, non-finite or negative enabled maxima) are rejected at runtime and ignored at startup.
+Soft limits are not configurable through these parameters.
+
+.. code-block:: yaml
+
+  controller_manager:
+    ros__parameters:
+      joint_limits:
+        joint1:
+          has_position_limits: true
+          min_position: -0.5
+          max_position: 0.5
+          max_velocity: 0.4
+
+The ``joint_limits.<joint>.*`` parameters follow the same conventions as the parameters used by controllers, so an existing controller parameter block can be moved to the controller manager without changes, except that it cannot relax the robot description limits.
 
 Description of the Limiter Algorithms
 ######################################

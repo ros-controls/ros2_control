@@ -967,7 +967,9 @@ void ControllerManager::init_resource_manager(const std::string & robot_descript
     RCLCPP_INFO(get_logger(), "Enforcing command limits is enabled...");
     try
     {
-      resource_manager_->import_joint_limiters(robot_description);
+      resource_manager_->import_joint_limiters(
+        robot_description, this->get_node_parameters_interface(),
+        this->get_node_logging_interface());
     }
     catch (const std::exception & e)
     {

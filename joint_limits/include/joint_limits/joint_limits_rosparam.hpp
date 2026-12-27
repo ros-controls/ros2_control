@@ -19,6 +19,7 @@
 
 #include <fmt/compile.h>
 
+#include <algorithm>
 #include <cmath>
 #include <exception>
 #include <limits>
@@ -136,6 +137,332 @@ inline bool declare_parameters(
     return false;
   }
   return true;
+}
+
+/**
+ * @brief Declare hard JointLimits parameters using existing limits as defaults.
+ *
+ * Unlike the other `declare_parameters` overloads, this variant declares only the
+ * hard limit parameters (`has_*_limits`, `min_position`, `max_position`, `max_*`,
+ * `angle_wraparound`) and uses the values in @p default_limits as parameter defaults.
+ * This makes the declared parameters represent the hardware (e.g. URDF) limits unless
+ * the user explicitly overrides them, which is required to enforce that parameters can
+ * only tighten the hardware limits.
+ *
+ * Soft limit parameters are not declared by this overload.
+ *
+ * @param[in] joint_name name of the joint for which parameters will be declared.
+ * @param[in] param_itf node parameters interface object to access parameters.
+ * @param[in] logging_itf node logging interface to log if error happens.
+ * @param[in] default_limits limits used as defaults for the declared parameters.
+ *
+ * @return True if parameters are successfully declared, false otherwise.
+ */
+inline bool declare_parameters(
+  const std::string & joint_name,
+  const rclcpp::node_interfaces::NodeParametersInterface::SharedPtr & param_itf,
+  const rclcpp::node_interfaces::NodeLoggingInterface::SharedPtr & logging_itf,
+  const JointLimits & default_limits)
+{
+  const std::string param_base_name = fmt::format(FMT_COMPILE("joint_limits.{}"), joint_name);
+  // Disabled limits often carry NaN values, which are not useful parameter defaults.
+  const auto finite_or = [](double value, double fallback)
+  { return std::isfinite(value) ? value : fallback; };
+  constexpr double kMax = std::numeric_limits<double>::max();
+
+  try
+  {
+    auto_declare<bool>(
+      param_itf, param_base_name + ".has_position_limits", default_limits.has_position_limits);
+    auto_declare<double>(
+      param_itf, param_base_name + ".min_position", finite_or(default_limits.min_position, -kMax));
+    auto_declare<double>(
+      param_itf, param_base_name + ".max_position", finite_or(default_limits.max_position, kMax));
+    auto_declare<bool>(
+      param_itf, param_base_name + ".has_velocity_limits", default_limits.has_velocity_limits);
+    auto_declare<double>(
+      param_itf, param_base_name + ".max_velocity", finite_or(default_limits.max_velocity, kMax));
+    auto_declare<bool>(
+      param_itf, param_base_name + ".has_acceleration_limits",
+      default_limits.has_acceleration_limits);
+    auto_declare<double>(
+      param_itf, param_base_name + ".max_acceleration",
+      finite_or(default_limits.max_acceleration, kMax));
+    auto_declare<bool>(
+      param_itf, param_base_name + ".has_deceleration_limits",
+      default_limits.has_deceleration_limits);
+    auto_declare<double>(
+      param_itf, param_base_name + ".max_deceleration",
+      finite_or(default_limits.max_deceleration, kMax));
+    auto_declare<bool>(
+      param_itf, param_base_name + ".has_jerk_limits", default_limits.has_jerk_limits);
+    auto_declare<double>(
+      param_itf, param_base_name + ".max_jerk", finite_or(default_limits.max_jerk, kMax));
+    auto_declare<bool>(
+      param_itf, param_base_name + ".has_effort_limits", default_limits.has_effort_limits);
+    auto_declare<double>(
+      param_itf, param_base_name + ".max_effort", finite_or(default_limits.max_effort, kMax));
+    auto_declare<bool>(
+      param_itf, param_base_name + ".angle_wraparound", default_limits.angle_wraparound);
+  }
+  catch (const std::exception & ex)
+  {
+    RCLCPP_ERROR(logging_itf->get_logger(), "%s", ex.what());
+    return false;
+  }
+  return true;
+}
+
+/**
+ * @brief Check that every enabled limit has a usable, non-negative value.
+ *
+ * Position limits must be finite with `min_position < max_position`. Enabled upper
+ * limits (velocity, acceleration, deceleration, jerk, effort) must be finite and
+ * non-negative. Disabled limits are not inspected.
+ *
+ * @param[in] limits limits to validate.
+ * @param[out] reason human readable reason if the limits are invalid.
+ *
+ * @return True if @p limits are valid, false otherwise.
+ */
+inline bool is_valid_joint_limits(const JointLimits & limits, std::string & reason)
+{
+  if (limits.has_position_limits)
+  {
+    if (!std::isfinite(limits.min_position) || !std::isfinite(limits.max_position))
+    {
+      reason = "position limits must be finite";
+      return false;
+    }
+    if (!(limits.min_position < limits.max_position))
+    {
+      reason = fmt::format(
+        "min_position {} must be lower than max_position {}", limits.min_position,
+        limits.max_position);
+      return false;
+    }
+  }
+
+  const auto check_upper_limit = [&reason](
+                                   const char * name, bool has_limit, double max_value) -> bool
+  {
+    if (!has_limit)
+    {
+      return true;
+    }
+    if (!std::isfinite(max_value))
+    {
+      reason = fmt::format("{} limit must be finite", name);
+      return false;
+    }
+    if (max_value < 0.0)
+    {
+      reason = fmt::format("{} limit {} must not be negative", name, max_value);
+      return false;
+    }
+    return true;
+  };
+
+  return check_upper_limit("velocity", limits.has_velocity_limits, limits.max_velocity) &&
+         check_upper_limit(
+           "acceleration", limits.has_acceleration_limits, limits.max_acceleration) &&
+         check_upper_limit(
+           "deceleration", limits.has_deceleration_limits, limits.max_deceleration) &&
+         check_upper_limit("jerk", limits.has_jerk_limits, limits.max_jerk) &&
+         check_upper_limit("effort", limits.has_effort_limits, limits.max_effort);
+}
+
+/**
+ * @brief Check whether requested limits only tighten the given hardware limits.
+ *
+ * The check allows disabling a limit only if it was disabled in the hardware limits and
+ * allows changing limit values only in the stricter direction, i.e., decreasing maximum
+ * values and moving position bounds inwards. Adding limits that were not present in the
+ * hardware limits is allowed because it restricts the motion.
+ *
+ * @param[in] hardware_limits limits that act as the lower bound of strictness.
+ * @param[in] requested_limits limits requested through parameters.
+ * @param[out] reason human readable reason if the requested limits are not accepted.
+ *
+ * @return True if @p requested_limits are at least as strict as @p hardware_limits.
+ */
+inline bool is_within_hardware_limits(
+  const JointLimits & hardware_limits, const JointLimits & requested_limits, std::string & reason)
+{
+  if (hardware_limits.has_position_limits)
+  {
+    if (!requested_limits.has_position_limits)
+    {
+      reason = "position limits cannot be disabled";
+      return false;
+    }
+    if (requested_limits.min_position < hardware_limits.min_position)
+    {
+      reason = fmt::format(
+        "min_position {} is lower than the hardware limit {}", requested_limits.min_position,
+        hardware_limits.min_position);
+      return false;
+    }
+    if (requested_limits.max_position > hardware_limits.max_position)
+    {
+      reason = fmt::format(
+        "max_position {} is higher than the hardware limit {}", requested_limits.max_position,
+        hardware_limits.max_position);
+      return false;
+    }
+  }
+
+  const auto check_upper_limit = [&reason](
+                                   const char * name, bool hardware_has_limit, double hardware_max,
+                                   bool requested_has_limit, double requested_max) -> bool
+  {
+    if (!hardware_has_limit)
+    {
+      return true;
+    }
+    if (!requested_has_limit)
+    {
+      reason = fmt::format("{} limits cannot be disabled", name);
+      return false;
+    }
+    if (!(requested_max <= hardware_max))
+    {
+      reason =
+        fmt::format("{} limit {} exceeds the hardware limit {}", name, requested_max, hardware_max);
+      return false;
+    }
+    return true;
+  };
+
+  if (!check_upper_limit(
+        "velocity", hardware_limits.has_velocity_limits, hardware_limits.max_velocity,
+        requested_limits.has_velocity_limits, requested_limits.max_velocity))
+  {
+    return false;
+  }
+  if (!check_upper_limit(
+        "acceleration", hardware_limits.has_acceleration_limits, hardware_limits.max_acceleration,
+        requested_limits.has_acceleration_limits, requested_limits.max_acceleration))
+  {
+    return false;
+  }
+  if (!check_upper_limit(
+        "deceleration", hardware_limits.has_deceleration_limits, hardware_limits.max_deceleration,
+        requested_limits.has_deceleration_limits, requested_limits.max_deceleration))
+  {
+    return false;
+  }
+  if (!check_upper_limit(
+        "jerk", hardware_limits.has_jerk_limits, hardware_limits.max_jerk,
+        requested_limits.has_jerk_limits, requested_limits.max_jerk))
+  {
+    return false;
+  }
+  if (!check_upper_limit(
+        "effort", hardware_limits.has_effort_limits, hardware_limits.max_effort,
+        requested_limits.has_effort_limits, requested_limits.max_effort))
+  {
+    return false;
+  }
+
+  if (
+    hardware_limits.angle_wraparound && !requested_limits.angle_wraparound &&
+    !requested_limits.has_position_limits)
+  {
+    reason = "angle_wraparound cannot be disabled without position limits";
+    return false;
+  }
+
+  return true;
+}
+
+/**
+ * @brief Merge requested limits into hardware limits keeping only stricter values.
+ *
+ * Every limit is taken from @p requested_limits only if it is at least as strict as the
+ * corresponding limit in @p hardware_limits. Requested values that would loosen a hardware
+ * limit are replaced by the hardware limit. Adding limits not present in the hardware limits
+ * is preserved. Invalid requested values are ignored so the returned limits remain valid.
+ *
+ * @param[in] hardware_limits limits that act as the lower bound of strictness.
+ * @param[in] requested_limits limits requested through parameters.
+ *
+ * @return Limits that are at least as strict as @p hardware_limits.
+ */
+inline JointLimits merge_limits_tighten_only(
+  const JointLimits & hardware_limits, const JointLimits & requested_limits)
+{
+  JointLimits merged = hardware_limits;
+
+  if (
+    requested_limits.has_position_limits && std::isfinite(requested_limits.min_position) &&
+    std::isfinite(requested_limits.max_position) &&
+    requested_limits.min_position < requested_limits.max_position)
+  {
+    if (hardware_limits.has_position_limits)
+    {
+      merged.has_position_limits = true;
+      merged.min_position = std::max(hardware_limits.min_position, requested_limits.min_position);
+      merged.max_position = std::min(hardware_limits.max_position, requested_limits.max_position);
+      if (!(merged.min_position < merged.max_position))
+      {
+        // The requested interval does not overlap the hardware limits; keep the hardware limits.
+        merged.min_position = hardware_limits.min_position;
+        merged.max_position = hardware_limits.max_position;
+      }
+    }
+    else
+    {
+      merged.has_position_limits = true;
+      merged.min_position = requested_limits.min_position;
+      merged.max_position = requested_limits.max_position;
+    }
+  }
+
+  const auto merge_upper_limit = [](
+                                   bool hardware_has_limit, double hardware_max,
+                                   bool requested_has_limit, double requested_max,
+                                   bool & merged_has_limit, double & merged_max)
+  {
+    if (hardware_has_limit)
+    {
+      merged_has_limit = true;
+      merged_max = (requested_has_limit && std::isfinite(requested_max) && requested_max >= 0.0)
+                     ? std::min(hardware_max, requested_max)
+                     : hardware_max;
+    }
+    else
+    {
+      const auto requested_is_valid =
+        requested_has_limit && std::isfinite(requested_max) && requested_max >= 0.0;
+      merged_has_limit = requested_is_valid;
+      merged_max = requested_is_valid ? requested_max : hardware_max;
+    }
+  };
+
+  merge_upper_limit(
+    hardware_limits.has_velocity_limits, hardware_limits.max_velocity,
+    requested_limits.has_velocity_limits, requested_limits.max_velocity, merged.has_velocity_limits,
+    merged.max_velocity);
+  merge_upper_limit(
+    hardware_limits.has_acceleration_limits, hardware_limits.max_acceleration,
+    requested_limits.has_acceleration_limits, requested_limits.max_acceleration,
+    merged.has_acceleration_limits, merged.max_acceleration);
+  merge_upper_limit(
+    hardware_limits.has_deceleration_limits, hardware_limits.max_deceleration,
+    requested_limits.has_deceleration_limits, requested_limits.max_deceleration,
+    merged.has_deceleration_limits, merged.max_deceleration);
+  merge_upper_limit(
+    hardware_limits.has_jerk_limits, hardware_limits.max_jerk, requested_limits.has_jerk_limits,
+    requested_limits.max_jerk, merged.has_jerk_limits, merged.max_jerk);
+  merge_upper_limit(
+    hardware_limits.has_effort_limits, hardware_limits.max_effort,
+    requested_limits.has_effort_limits, requested_limits.max_effort, merged.has_effort_limits,
+    merged.max_effort);
+
+  merged.angle_wraparound = hardware_limits.angle_wraparound && !merged.has_position_limits;
+
+  return merged;
 }
 
 /**
