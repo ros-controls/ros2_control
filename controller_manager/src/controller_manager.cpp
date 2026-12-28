@@ -2041,6 +2041,13 @@ controller_interface::return_type ControllerManager::switch_controller_cb(
     return controller_interface::return_type::ERROR;
   }
 
+  if (is_shutting_down_.load(std::memory_order_seq_cst))
+  {
+    message = "Switch controller aborted because controller manager is shutting down.";
+    RCLCPP_WARN(get_logger(), "%s", message.c_str());
+    return controller_interface::return_type::ERROR;
+  }
+
   // reset the switch param internal variables
   switch_params_.reset();
 

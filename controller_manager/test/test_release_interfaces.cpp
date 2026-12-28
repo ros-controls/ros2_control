@@ -641,3 +641,83 @@ TEST_F(TestReleaseInterfaces, shutdown_controllers_during_list_handoff_no_deadlo
       lifecycle_msgs::msg::State::PRIMARY_STATE_FINALIZED, ctrl.c->get_lifecycle_state().id());
   }
 }
+
+TEST_F(TestReleaseInterfaces, switch_controller_rejected_during_shutdown_with_retained_requests)
+{
+  const std::string controller1 = "test_controller1";
+  const std::string controller2 = "test_controller2";
+  ASSERT_NO_THROW(cm_->load_controller(
+    controller1, test_controller_with_interfaces::TEST_CONTROLLER_WITH_INTERFACES_CLASS_NAME));
+  ASSERT_NO_THROW(cm_->load_controller(
+    controller2, test_controller_with_interfaces::TEST_CONTROLLER_WITH_INTERFACES_CLASS_NAME));
+
+  auto loaded = cm_->get_loaded_controllers();
+  auto it1 = std::find_if(
+    loaded.begin(), loaded.end(), [&](const auto & spec) { return spec.info.name == controller1; });
+  ASSERT_NE(it1, loaded.end());
+  auto controller1_spec = *it1;
+
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(controller1));
+  ASSERT_EQ(controller_interface::return_type::OK, cm_->configure_controller(controller2));
+
+  {
+    auto switch_future = std::async(
+      std::launch::async, &controller_manager::ControllerManager::switch_controller, cm_,
+      std::vector<std::string>{controller1}, std::vector<std::string>{}, STRICT, true,
+      rclcpp::Duration(0, 0));
+    ControllerManagerRunner cm_runner(this);
+    ASSERT_EQ(controller_interface::return_type::OK, switch_future.get());
+  }
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE,
+    controller1_spec.c->get_lifecycle_state().id());
+
+  auto * test_controller =
+    static_cast<test_controller_with_interfaces::TestControllerWithInterfaces *>(
+      controller1_spec.c.get());
+  test_controller->update_duration_ms = 500;
+
+  // Run one slow RT update() cycle so shutdown_controllers() must wait on rt_cycles_in_progress_
+  // before clear_requests() can run.
+  std::thread rt_thread([&]() { cm_->update(time_, PERIOD); });
+
+  const auto update_deadline = std::chrono::steady_clock::now() + std::chrono::seconds(5);
+  while (!test_controller->in_update)
+  {
+    if (std::chrono::steady_clock::now() > update_deadline)
+    {
+      rt_thread.join();
+      FAIL() << "update() did not start within 5 s";
+    }
+    std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+
+  auto pending_switch = std::async(
+    std::launch::async, &controller_manager::ControllerManager::switch_controller, cm_,
+    std::vector<std::string>{controller2}, std::vector<std::string>{}, STRICT, true,
+    rclcpp::Duration::from_seconds(5.0));
+
+  std::this_thread::sleep_for(std::chrono::milliseconds(50));
+
+  auto shutdown_future = std::async(
+    std::launch::async, &controller_manager::ControllerManager::shutdown_controllers, cm_);
+
+  // pending_switch aborts with retained request vectors while update() is still active.
+  ASSERT_EQ(controller_interface::return_type::ERROR, pending_switch.get());
+
+  // Retrying switch_controller while shutting down must return ERROR instead of throwing.
+  controller_interface::return_type retry_result = controller_interface::return_type::OK;
+  EXPECT_NO_THROW(
+    retry_result = cm_->switch_controller(
+      std::vector<std::string>{controller2}, std::vector<std::string>{}, STRICT, true,
+      rclcpp::Duration::from_seconds(1.0)));
+  EXPECT_EQ(controller_interface::return_type::ERROR, retry_result);
+
+  EXPECT_TRUE(shutdown_future.get());
+  rt_thread.join();
+  for (const auto & ctrl : cm_->get_loaded_controllers())
+  {
+    EXPECT_EQ(
+      lifecycle_msgs::msg::State::PRIMARY_STATE_FINALIZED, ctrl.c->get_lifecycle_state().id());
+  }
+}
