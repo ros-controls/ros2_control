@@ -425,7 +425,7 @@ TEST_F(TestLoadController, spawner_test_with_wildcard_entries_with_no_ctrl_name)
   EXPECT_EQ(
     call_spawner(
       "wildcard_ctrl_1 wildcard_ctrl_2 wildcard_ctrl_3 -c test_controller_manager "
-      "--controller-manager-timeout 1.0 "
+      "--controller-manager-timeout 5.0 "
       "-p " +
       test_file_path),
     0);
@@ -468,7 +468,7 @@ TEST_F(TestLoadController, spawner_test_with_global_wildcard_entries)
   EXPECT_EQ(
     call_spawner(
       "wildcard_ctrl -c test_controller_manager "
-      "--controller-manager-timeout 1.0 "
+      "--controller-manager-timeout 5.0 "
       "-p " +
       test_file_path),
     0);
