@@ -16,6 +16,7 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from controller_manager import controller_manager_services
 from controller_manager.controller_manager_services import (
     get_parameter_from_param_files,
     get_params_files_with_controller_parameters,
@@ -126,3 +127,15 @@ def test_duplicate_node_entries_are_merged(tmp_path):
     assert get_parameter_from_param_files(node, "ctrl", "/ns", files, "fallback_controllers") == [
         "f"
     ]
+
+
+def test_rejected_params_file_stops_before_setting_type(tmp_path, monkeypatch):
+    files = [_write(tmp_path, "params.yaml", "ctrl:\n" + _indent(PARAMS, 1))]
+    node = MagicMock()
+    set_param = MagicMock(side_effect=[False, True])
+    monkeypatch.setattr(controller_manager_services, "set_controller_parameters", set_param)
+
+    assert not controller_manager_services.set_controller_parameters_from_param_files(
+        node, "/controller_manager", "ctrl", files, "/"
+    )
+    set_param.assert_called_once_with(node, "/controller_manager", "ctrl", "params_file", files)
