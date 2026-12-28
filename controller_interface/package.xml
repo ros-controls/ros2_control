@@ -17,10 +17,10 @@
 
   <depend>fmt</depend>
   <build_depend>generate_parameter_library</build_depend>
-  <depend condition="$ROS_DISTRO != humble and $ROS_DISTRO != jazzy">generate_parameter_library_runtime_cpp</depend>
+  <depend condition="$ROS_DISTRO > jazzy">generate_parameter_library_runtime_cpp</depend>
   <!-- exported by the generate_parameter_library() macro of version 0.7.8, which humble and jazzy use -->
-  <depend condition="$ROS_DISTRO == humble or $ROS_DISTRO == jazzy">parameter_traits</depend>
-  <depend condition="$ROS_DISTRO == humble or $ROS_DISTRO == jazzy">libexpected-dev</depend>
+  <depend condition="jazzy >= $ROS_DISTRO">parameter_traits</depend>
+  <depend condition="jazzy >= $ROS_DISTRO">libexpected-dev</depend>
   <depend>hardware_interface</depend>
   <depend>joint_limits</depend>
   <depend>lifecycle_msgs</depend>
