@@ -181,6 +181,20 @@ public:
    */
   LoanedStateInterface claim_state_interface(const std::string & key);
 
+  /// Claim a state interface and loan it under another name.
+  /**
+   * Same as claim_state_interface(const std::string &), but the returned loan reports
+   * \p alias_name from get_name(), get_prefix_name() and get_interface_name(). Used for interface
+   * remapping, so a controller sees the name it requested.
+   *
+   * \param[in] key String identifier which state interface to claim
+   * \param[in] alias_name Full name the loan reports
+   * \return state interface
+   * \throws std::runtime_error if \p key is not available
+   */
+  LoanedStateInterface claim_state_interface(
+    const std::string & key, const std::string & alias_name);
+
   /// Returns all registered state interfaces keys.
   /**
    * The keys are collected from each loaded hardware component.
@@ -357,6 +371,20 @@ public:
    * \return command interface
    */
   LoanedCommandInterface claim_command_interface(const std::string & key);
+
+  /// Claim a command interface and loan it under another name.
+  /**
+   * Same as claim_command_interface(const std::string &), but the returned loan reports
+   * \p alias_name from get_name(), get_prefix_name() and get_interface_name(). The claim is
+   * tracked on \p key. Used for interface remapping, so a controller sees the name it requested.
+   *
+   * \param[in] key String identifier which command interface to claim
+   * \param[in] alias_name Full name the loan reports
+   * \return command interface
+   * \throws std::runtime_error if \p key is not available or already claimed
+   */
+  LoanedCommandInterface claim_command_interface(
+    const std::string & key, const std::string & alias_name);
 
   /// Returns all registered command interfaces keys.
   /**

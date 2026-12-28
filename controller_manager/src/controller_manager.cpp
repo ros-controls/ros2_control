@@ -31,6 +31,7 @@
 #include <stdexcept>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <unordered_set>
 #include <utility>
 #include <vector>
@@ -194,15 +195,40 @@ void controller_chain_spec_cleanup(
   ctrl_chain_spec.erase(controller);
 }
 
+/// Name claimed for @p name: its remap target if the controller remaps it, else @p name itself.
+const std::string & remapped_name(
+  const std::unordered_map<std::string, std::string> & remap, const std::string & name)
+{
+  const auto it = remap.find(name);
+  return it == remap.end() ? name : it->second;
+}
+
+/// Name the controller requested for the claimed @p handle_name; inverse of remapped_name().
+/// Unique because configure_controller() rejects duplicate claimed names.
+const std::string & requested_name(
+  const std::unordered_map<std::string, std::string> & remap, const std::string & handle_name)
+{
+  for (const auto & [requested, target] : remap)
+  {
+    if (target == handle_name)
+    {
+      return requested;
+    }
+  }
+  return handle_name;
+}
+
 /**
  * Get command interface names based on the controller's command interface configuration.
- * returns a vector of command interface names.
+ * returns a vector of command interface names, with the controller's remapping applied.
  */
 std::vector<std::string> get_command_interfaces_names(
   controller_interface::ControllerInterfaceBaseSharedPtr controller,
   const std::unique_ptr<hardware_interface::ResourceManager> & resource_manager)
 {
   auto command_interface_config = controller->command_interface_configuration();
+  // ALL and REGEX select existing names, so configure_controller() rejects a remap for them
+  const auto & remap = controller->get_command_interfaces_remap();
   std::vector<std::string> command_interface_names = {};
   if (command_interface_config.type == controller_interface::interface_configuration_type::ALL)
   {
@@ -211,7 +237,11 @@ std::vector<std::string> get_command_interfaces_names(
   else if (
     command_interface_config.type == controller_interface::interface_configuration_type::INDIVIDUAL)
   {
-    return command_interface_config.names;
+    command_interface_names.reserve(command_interface_config.names.size());
+    for (const auto & name : command_interface_config.names)
+    {
+      command_interface_names.push_back(remapped_name(remap, name));
+    }
   }
   else if (
     command_interface_config.type ==
@@ -220,10 +250,11 @@ std::vector<std::string> get_command_interfaces_names(
     auto available_interfaces = resource_manager->available_command_interfaces();
     for (const auto & name : command_interface_config.names)
     {
-      auto it = std::find(available_interfaces.begin(), available_interfaces.end(), name);
+      const auto & target = remapped_name(remap, name);
+      auto it = std::find(available_interfaces.begin(), available_interfaces.end(), target);
       if (it != available_interfaces.end())
       {
-        command_interface_names.push_back(name);
+        command_interface_names.push_back(target);
       }
     }
   }
@@ -249,13 +280,15 @@ std::vector<std::string> get_command_interfaces_names(
 
 /**
  * Get state interface names based on the controller's state interface configuration.
- * returns a vector of state interface names.
+ * returns a vector of state interface names, with the controller's remapping applied.
  */
 std::vector<std::string> get_state_interfaces_names(
   controller_interface::ControllerInterfaceBaseSharedPtr controller,
   const std::unique_ptr<hardware_interface::ResourceManager> & resource_manager)
 {
   auto state_interface_config = controller->state_interface_configuration();
+  // ALL and REGEX select existing names, so configure_controller() rejects a remap for them
+  const auto & remap = controller->get_state_interfaces_remap();
   std::vector<std::string> state_interface_names = {};
   if (state_interface_config.type == controller_interface::interface_configuration_type::ALL)
   {
@@ -264,7 +297,11 @@ std::vector<std::string> get_state_interfaces_names(
   else if (
     state_interface_config.type == controller_interface::interface_configuration_type::INDIVIDUAL)
   {
-    return state_interface_config.names;
+    state_interface_names.reserve(state_interface_config.names.size());
+    for (const auto & name : state_interface_config.names)
+    {
+      state_interface_names.push_back(remapped_name(remap, name));
+    }
   }
   else if (
     state_interface_config.type ==
@@ -273,10 +310,11 @@ std::vector<std::string> get_state_interfaces_names(
     auto available_interfaces = resource_manager->available_state_interfaces();
     for (const auto & name : state_interface_config.names)
     {
-      auto it = std::find(available_interfaces.begin(), available_interfaces.end(), name);
+      const auto & target = remapped_name(remap, name);
+      auto it = std::find(available_interfaces.begin(), available_interfaces.end(), target);
       if (it != available_interfaces.end())
       {
-        state_interface_names.push_back(name);
+        state_interface_names.push_back(target);
       }
     }
   }
@@ -759,10 +797,18 @@ void ControllerManager::init_controller_manager()
   INITIALIZE_ROS2_CONTROL_INTROSPECTION_REGISTRY(
     this, hardware_interface::DEFAULT_INTROSPECTION_TOPIC,
     hardware_interface::DEFAULT_REGISTRY_KEY);
-  START_ROS2_CONTROL_INTROSPECTION_PUBLISHER_THREAD(hardware_interface::DEFAULT_REGISTRY_KEY);
+  // The registries are created even if they are not published, as registering a variable without
+  // a registry logs a warning
+  if (publish_introspection_data_)
+  {
+    START_ROS2_CONTROL_INTROSPECTION_PUBLISHER_THREAD(hardware_interface::DEFAULT_REGISTRY_KEY);
+  }
   INITIALIZE_ROS2_CONTROL_INTROSPECTION_REGISTRY(
     this, hardware_interface::CM_STATISTICS_TOPIC, hardware_interface::CM_STATISTICS_KEY);
-  START_ROS2_CONTROL_INTROSPECTION_PUBLISHER_THREAD(hardware_interface::CM_STATISTICS_KEY);
+  if (publish_statistics_)
+  {
+    START_ROS2_CONTROL_INTROSPECTION_PUBLISHER_THREAD(hardware_interface::CM_STATISTICS_KEY);
+  }
 
   rclcpp::Context::SharedPtr context = this->get_node_base_interface()->get_context();
   preshutdown_cb_handle_ =
@@ -810,6 +856,8 @@ void ControllerManager::initialize_parameters()
       this->get_node_parameters_interface(), this->get_logger());
     params_ = std::make_shared<controller_manager::Params>(cm_param_listener_->get_params());
     overruns_print_warnings_.store(params_->overruns.print_warnings, std::memory_order_relaxed);
+    publish_introspection_data_ = params_->publish_introspection_data;
+    publish_statistics_ = params_->publish_statistics;
     update_rate_ = static_cast<unsigned int>(params_->update_rate);
     trigger_clock_ =
       use_sim_time_ ? this->get_clock() : std::make_shared<rclcpp::Clock>(RCL_STEADY_TIME);
@@ -1715,6 +1763,68 @@ controller_interface::return_type ControllerManager::configure_controller(
       get_logger(), "Caught unknown exception while configuring controller '%s'",
       controller_name.c_str());
     params_->handle_exceptions ? void() : throw;
+    return controller_interface::return_type::ERROR;
+  }
+
+  // A remap renames explicitly requested names; ALL and REGEX only select existing interfaces.
+  // Every remapped name must be requested, else the loan of a directly requested target would be
+  // reported under the remapped name.
+  const auto is_remap_valid = [&](
+                                const controller_interface::InterfaceConfiguration & cfg,
+                                const std::unordered_map<std::string, std::string> & remap,
+                                const char * kind)
+  {
+    if (remap.empty())
+    {
+      return true;
+    }
+    if (
+      cfg.type == controller_interface::interface_configuration_type::ALL ||
+      cfg.type == controller_interface::interface_configuration_type::REGEX)
+    {
+      RCLCPP_ERROR(
+        get_logger(),
+        "Controller '%s' remaps %s interfaces, but remapping is only supported for the "
+        "INDIVIDUAL and INDIVIDUAL_BEST_EFFORT interface configuration types.",
+        controller_name.c_str(), kind);
+      return false;
+    }
+    for (const auto & [requested, target] : remap)
+    {
+      if (!ros2_control::has_item(cfg.names, requested))
+      {
+        RCLCPP_ERROR(
+          get_logger(), "Controller '%s' remaps %s interface '%s', which it does not request.",
+          controller_name.c_str(), kind, requested.c_str());
+        return false;
+      }
+    }
+    // checked on all names, as unavailable INDIVIDUAL_BEST_EFFORT names skip the later check
+    std::vector<std::string> claimed_names;
+    claimed_names.reserve(cfg.names.size());
+    for (const auto & name : cfg.names)
+    {
+      const auto & target = remapped_name(remap, name);
+      if (!ros2_control::add_item(claimed_names, target))
+      {
+        RCLCPP_ERROR(
+          get_logger(),
+          "Controller '%s' would claim %s interface '%s' more than once due to remapping.",
+          controller_name.c_str(), kind, target.c_str());
+        return false;
+      }
+    }
+    return true;
+  };
+  if (
+    !is_remap_valid(
+      controller->command_interface_configuration(), controller->get_command_interfaces_remap(),
+      "command") ||
+    !is_remap_valid(
+      controller->state_interface_configuration(), controller->get_state_interfaces_remap(),
+      "state"))
+  {
+    cleanup_controller(*found_it);
     return controller_interface::return_type::ERROR;
   }
 
@@ -2762,7 +2872,9 @@ void ControllerManager::activate_controllers(
       }
       try
       {
-        command_loans.emplace_back(resource_manager_->claim_command_interface(command_interface));
+        command_loans.emplace_back(resource_manager_->claim_command_interface(
+          command_interface,
+          requested_name(controller->get_command_interfaces_remap(), command_interface)));
       }
       catch (const std::exception & e)
       {
@@ -2791,7 +2903,9 @@ void ControllerManager::activate_controllers(
     {
       try
       {
-        state_loans.emplace_back(resource_manager_->claim_state_interface(state_interface));
+        state_loans.emplace_back(resource_manager_->claim_state_interface(
+          state_interface,
+          requested_name(controller->get_state_interfaces_remap(), state_interface)));
       }
       catch (const std::exception & e)
       {
@@ -3666,7 +3780,10 @@ controller_interface::return_type ControllerManager::update(
     }
   }
 
-  PUBLISH_ROS2_CONTROL_INTROSPECTION_DATA_ASYNC(hardware_interface::DEFAULT_REGISTRY_KEY);
+  if (publish_introspection_data_)
+  {
+    PUBLISH_ROS2_CONTROL_INTROSPECTION_DATA_ASYNC(hardware_interface::DEFAULT_REGISTRY_KEY);
+  }
 
   execution_time_.update_time =
     std::chrono::duration<double, std::micro>(std::chrono::steady_clock::now() - start_time)
@@ -3787,7 +3904,10 @@ void ControllerManager::write(const rclcpp::Time & time, const rclcpp::Duration 
     }
   }
 
-  PUBLISH_ROS2_CONTROL_INTROSPECTION_DATA_ASYNC(hardware_interface::CM_STATISTICS_KEY);
+  if (publish_statistics_)
+  {
+    PUBLISH_ROS2_CONTROL_INTROSPECTION_DATA_ASYNC(hardware_interface::CM_STATISTICS_KEY);
+  }
 }
 
 std::vector<ControllerSpec> &
@@ -4390,7 +4510,7 @@ controller_interface::return_type ControllerManager::check_for_interfaces_availa
     const auto cmd_itf_cfg = controller_it->c->command_interface_configuration();
     const auto controller_cmd_interfaces =
       (cmd_itf_cfg.type == controller_interface::interface_configuration_type::INDIVIDUAL)
-        ? cmd_itf_cfg.names
+        ? get_command_interfaces_names(controller_it->c, resource_manager_)
         : controller_it->info.claimed_interfaces;
     for (const auto & cmd_itf : controller_cmd_interfaces)
     {
