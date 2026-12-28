@@ -40,6 +40,12 @@ const auto STRICT = controller_manager_msgs::srv::SwitchController::Request::STR
 const auto BEST_EFFORT = controller_manager_msgs::srv::SwitchController::Request::BEST_EFFORT;
 const auto TEST_CM_NAME = "test_controller_manager";
 }  // namespace
+
+// Prefix for the spawner scripts, evaluated by the shell. Expands to nothing unless
+// ROS2_CONTROL_PYTHON_COVERAGE is set, as in the coverage CI job. Set it for local coverage runs.
+inline constexpr char coveragepy_script[] =
+  "${ROS2_CONTROL_PYTHON_COVERAGE:+python3 -m coverage run --append --branch}";
+
 // Strictness structure for parameterized tests - shared between different tests
 struct Strictness
 {

@@ -37,7 +37,6 @@
 
 using ::testing::_;
 using ::testing::Return;
-const char coveragepy_script[] = "python3 -m coverage run --append --branch";
 
 using namespace std::chrono_literals;
 class TestLoadController : public ControllerManagerFixture<controller_manager::ControllerManager>
