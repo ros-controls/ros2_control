@@ -3718,3 +3718,70 @@ TEST_P(TestControllerManagerPublishParameters, data_is_only_published_if_enabled
 INSTANTIATE_TEST_SUITE_P(
   publish_parameters, TestControllerManagerPublishParameters,
   testing::Combine(testing::Bool(), testing::Bool()));
+
+class TestControllerUpdateTimeSource
+: public ControllerManagerFixture<controller_manager::ControllerManager>
+{
+public:
+  explicit TestControllerUpdateTimeSource(std::vector<rclcpp::Parameter> cm_parameters = {})
+  : ControllerManagerFixture<controller_manager::ControllerManager>(
+      ros2_control_test_assets::minimal_robot_urdf, "", cm_parameters)
+  {
+  }
+
+  std::shared_ptr<test_controller::TestController> add_and_configure(
+    const std::string & name, const std::string & update_time_source)
+  {
+    auto controller = std::make_shared<test_controller::TestController>();
+    controller->set_command_interface_configuration(
+      {controller_interface::interface_configuration_type::NONE, {}});
+    controller->set_state_interface_configuration(
+      {controller_interface::interface_configuration_type::NONE, {}});
+    ControllerManagerRunner cm_runner(this);
+    cm_->add_controller(controller, name, test_controller::TEST_CONTROLLER_CLASS_NAME);
+    controller->get_node()->set_parameter(
+      rclcpp::Parameter("update_time_source", update_time_source));
+    EXPECT_EQ(cm_->configure_controller(name), controller_interface::return_type::OK);
+    return controller;
+  }
+};
+
+TEST_F(TestControllerUpdateTimeSource, cycle_start_is_shared_by_the_controllers_of_a_cycle)
+{
+  const auto first = add_and_configure("first", "cycle_start");
+  const auto now = add_and_configure("now", "now");
+  const auto last = add_and_configure("last", "cycle_start");
+  switch_test_controllers({"first", "now", "last"}, {}, STRICT);
+
+  // the trigger clock is steady here, but controllers need ROS time
+  ASSERT_EQ(time_.get_clock_type(), RCL_STEADY_TIME);
+  const auto before = cm_->get_clock()->now();
+  ASSERT_EQ(cm_->update(time_, PERIOD), controller_interface::return_type::OK);
+  const auto after = cm_->get_clock()->now();
+
+  EXPECT_EQ(first->update_time_.get_clock_type(), RCL_ROS_TIME);
+  EXPECT_EQ(first->update_time_, last->update_time_);
+  EXPECT_GE(first->update_time_, before);
+  EXPECT_LE(first->update_time_, now->update_time_);
+  EXPECT_LE(now->update_time_, after);
+}
+
+class TestControllerUpdateTimeSourceSimTime : public TestControllerUpdateTimeSource
+{
+public:
+  TestControllerUpdateTimeSourceSimTime()
+  : TestControllerUpdateTimeSource({rclcpp::Parameter("use_sim_time", true)})
+  {
+  }
+};
+
+TEST_F(TestControllerUpdateTimeSourceSimTime, cycle_start_is_the_time_argument_of_update)
+{
+  time_ = rclcpp::Time(10, 0, RCL_ROS_TIME);
+  const auto controller = add_and_configure("controller", "cycle_start");
+  switch_test_controllers({"controller"}, {}, STRICT);
+
+  time_ = rclcpp::Time(11, 500, RCL_ROS_TIME);
+  ASSERT_EQ(cm_->update(time_, PERIOD), controller_interface::return_type::OK);
+  EXPECT_EQ(controller->update_time_, time_);
+}
