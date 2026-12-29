@@ -45,7 +45,7 @@ bibliography: paper.bib
 # Summary
 
 Robots are built from motors, sensors and grippers that each come with their own vendor-specific software interface, while the algorithms that move them, such as trajectory followers or wheel-speed controllers, are in principle independent of the hardware.
-`ros2_control` is an open-source C++ control framework for the Robot Operating System 2 (ROS 2) [@macenski2022], a widely used open-source software framework for robots, that separates these two worlds.
+`ros2_control` is an open-source real-time-capable C++ control framework for the Robot Operating System 2 (ROS 2) [@macenski2022], a widely used open-source software framework for robots, that separates these two worlds.
 Vendors and researchers write a driver, called a *hardware component*, once per robot or simulator; it reports measurements and accepts commands, such as joint positions or velocities, under descriptive names.
 Control engineers write *controllers* once against these names.
 A *controller manager* connects both: it runs them in a periodic loop that can meet strict timing deadlines, starts, stops and exchanges them while the robot is running, and ensures that no two controllers command the same joint at the same time.
