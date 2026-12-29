@@ -50,7 +50,7 @@ Vendors and researchers write a driver, called a *hardware component*, once per 
 Control engineers write *controllers* once against these names.
 A *controller manager* connects both: it runs them in a periodic loop that can meet strict timing deadlines, starts, stops and exchanges them while the robot is running, and ensures that no two controllers command the same joint at the same time.
 As a result, the same controllers and configuration run unchanged on a simulated robot and on the real one, and higher-level software can command any supported robot in the same way.
-Together with the ready-to-use controllers in `ros2_controllers` [@ros2_controllers], `ros2_control` has become the de-facto standard control layer of the ROS 2 ecosystem: the motion planning framework MoveIt 2 [@moveit2] executes trajectories through its controllers, and the navigation framework Nav2 [@macenski2020] commonly commands mobile bases through them.
+Together with the ready-to-use controllers in `ros2_controllers` [@ros2_controllers], `ros2_control` has become the de-facto standard control layer of the ROS 2 ecosystem: trajectories planned with MoveIt 2 [@moveit2], Tesseract [@tesseract_ros2] or RoboPlan [@roboplan_ros] can be executed by its controllers, and the navigation framework Nav2 [@macenski2020] commonly commands mobile bases through them.
 
 # Statement of need
 
