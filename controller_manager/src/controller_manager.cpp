@@ -111,6 +111,15 @@ inline bool is_controller_active(
   return is_controller_active(*controller);
 }
 
+bool matches_hardware_target(
+  const rclcpp_lifecycle::State & target_state, uint8_t id, const char * label)
+{
+  // ResourceManager::set_component_state() resolves the label only when no ID was supplied.
+  return target_state.id() == id ||
+         (target_state.id() == lifecycle_msgs::msg::State::PRIMARY_STATE_UNKNOWN &&
+          target_state.label() == label);
+}
+
 bool controller_name_compare(const controller_manager::ControllerSpec & a, const std::string & name)
 {
   return a.info.name == name;
@@ -3416,25 +3425,107 @@ void ControllerManager::set_hardware_component_state_srv_cb(
   RCLCPP_DEBUG(get_logger(), "set hardware component state '%s'", request->name.c_str());
 
   auto hw_components_info = resource_manager_->get_components_status();
-  if (hw_components_info.find(request->name) != hw_components_info.end())
-  {
-    rclcpp_lifecycle::State target_state(
-      request->target_state.id,
-      // the ternary operator is needed because label in State constructor cannot be an empty string
-      request->target_state.label.empty() ? "-" : request->target_state.label);
-    response->ok =
-      (resource_manager_->set_component_state(request->name, target_state) ==
-       hardware_interface::return_type::OK);
-    hw_components_info = resource_manager_->get_components_status();
-    response->state.id = hw_components_info[request->name].state.id();
-    response->state.label = hw_components_info[request->name].state.label();
-  }
-  else
+  if (hw_components_info.find(request->name) == hw_components_info.end())
   {
     RCLCPP_ERROR(
       get_logger(), "hardware component with name '%s' does not exist", request->name.c_str());
     response->ok = false;
+    RCLCPP_DEBUG(get_logger(), "set hardware component state service finished");
+    return;
   }
+
+  rclcpp_lifecycle::State target_state(
+    request->target_state.id,
+    // the ternary operator is needed because label in State constructor cannot be an empty string
+    request->target_state.label.empty() ? "-" : request->target_state.label);
+
+  using hardware_interface::lifecycle_state_names::FINALIZED;
+  using hardware_interface::lifecycle_state_names::INACTIVE;
+  using hardware_interface::lifecycle_state_names::UNCONFIGURED;
+  using lifecycle_msgs::msg::State;
+  const auto & component = hw_components_info.at(request->name);
+  const auto current_state_id = component.state.id();
+  const bool deactivates_hardware =
+    current_state_id == State::PRIMARY_STATE_ACTIVE &&
+    matches_hardware_target(target_state, State::PRIMARY_STATE_INACTIVE, INACTIVE);
+  const bool removes_interfaces =
+    (current_state_id == State::PRIMARY_STATE_ACTIVE ||
+     current_state_id == State::PRIMARY_STATE_INACTIVE) &&
+    (matches_hardware_target(target_state, State::PRIMARY_STATE_UNCONFIGURED, UNCONFIGURED) ||
+     matches_hardware_target(target_state, State::PRIMARY_STATE_FINALIZED, FINALIZED));
+
+  // Switch while the interfaces are still available. Inactive hardware keeps state interfaces,
+  // so readers such as joint state broadcasters only have to stop for cleanup or shutdown.
+  if (deactivates_hardware || removes_interfaces)
+  {
+    const auto uses_interface = [](const auto & used, const auto & provided)
+    {
+      return std::any_of(
+        used.begin(), used.end(), [&provided](const auto & name)
+        { return std::find(provided.begin(), provided.end(), name) != provided.end(); });
+    };
+
+    const auto loaded_controllers = get_loaded_controllers();
+    std::vector<std::string> controllers_to_deactivate;
+    // The cache also includes controllers that have since stopped or been unloaded.
+    for (const auto & controller_name :
+         resource_manager_->get_cached_controllers_to_hardware(request->name))
+    {
+      const auto controller = std::find_if(
+        loaded_controllers.begin(), loaded_controllers.end(),
+        std::bind(controller_name_compare, std::placeholders::_1, controller_name));
+      if (controller == loaded_controllers.end() || !is_controller_active(controller->c))
+      {
+        continue;
+      }
+      if (
+        uses_interface(
+          get_command_interfaces_names(controller->c, resource_manager_),
+          component.command_interfaces) ||
+        (removes_interfaces && uses_interface(
+                                 get_state_interfaces_names(controller->c, resource_manager_),
+                                 component.state_interfaces)))
+      {
+        controllers_to_deactivate.push_back(controller_name);
+      }
+    }
+
+    if (!controllers_to_deactivate.empty())
+    {
+      RCLCPP_INFO(
+        get_logger(),
+        "Deactivating the following controllers before changing the state of '%s': [%s]",
+        request->name.c_str(),
+        fmt::format("{}", fmt::join(controllers_to_deactivate, ", ")).c_str());
+
+      // Use the regular RT handshake and keep the hardware in its current state if any
+      // controller cannot be stopped, for example because a preceding controller is active.
+      if (
+        switch_controller(
+          {}, controllers_to_deactivate,
+          controller_manager_msgs::srv::SwitchController::Request::STRICT) !=
+        controller_interface::return_type::OK)
+      {
+        RCLCPP_ERROR(
+          get_logger(),
+          "Not changing the state of the hardware component '%s' as the controllers depending on "
+          "it could not be deactivated",
+          request->name.c_str());
+        response->ok = false;
+        response->state.id = hw_components_info[request->name].state.id();
+        response->state.label = hw_components_info[request->name].state.label();
+        RCLCPP_DEBUG(get_logger(), "set hardware component state service finished");
+        return;
+      }
+    }
+  }
+
+  response->ok =
+    (resource_manager_->set_component_state(request->name, target_state) ==
+     hardware_interface::return_type::OK);
+  hw_components_info = resource_manager_->get_components_status();
+  response->state.id = hw_components_info[request->name].state.id();
+  response->state.label = hw_components_info[request->name].state.label();
 
   RCLCPP_DEBUG(get_logger(), "set hardware component state service finished");
 }

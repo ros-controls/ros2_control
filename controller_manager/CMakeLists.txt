@@ -298,9 +298,13 @@ if(BUILD_TESTING)
   )
   target_link_libraries(test_hardware_management_srvs
     controller_manager
+    test_chainable_controller
     test_controller
     ros2_control_test_assets::ros2_control_test_assets
     ${controller_manager_msgs_TARGETS}
+  )
+  target_compile_definitions(test_hardware_management_srvs
+    PRIVATE PARAMETERS_FILE_PATH="${CMAKE_CURRENT_LIST_DIR}/test/"
   )
 
   ament_add_gmock(test_controller_manager_with_resource_manager
