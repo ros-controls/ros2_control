@@ -2706,6 +2706,12 @@ TEST_F(TestGenericSystem, simple_dynamics_vel_control_modes_interfaces_with_offs
     EXPECT_NEAR(j1p_frozen, j1p_s.get_optional().value(), COMPARE_DELTA);
     EXPECT_NEAR(j2p_frozen, j2p_s.get_optional().value(), COMPARE_DELTA);
   }
+
+  // Finite command after non-finite freeze resumes normal integration from frozen position
+  ASSERT_TRUE(j2v_c.set_value(0.5));
+  ASSERT_EQ(rm.read(TIME, PERIOD).result, hardware_interface::return_type::OK);
+  EXPECT_NEAR(j1p_frozen, j1p_s.get_optional().value(), COMPARE_DELTA);
+  EXPECT_NEAR(j2p_frozen + 0.5 * PERIOD_SEC, j2p_s.get_optional().value(), COMPARE_DELTA);
 }
 
 TEST_F(TestGenericSystem, simple_dynamics_acc_control_modes_interfaces_with_offset_before_command)

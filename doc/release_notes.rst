@@ -44,6 +44,7 @@ controller_manager
 
 hardware_interface
 ******************
+* In ``mock_components/GenericSystem`` with ``calculate_dynamics`` and ``position_state_following_offset``, velocity- and acceleration-controlled joints no longer repeatedly add the following offset or integrate uninitialized (``NaN``) states on each ``read()`` before the first finite command arrives. (`#3928 <https://github.com/ros-controls/ros2_control/issues/3928>`__)
 * The lifecycle ID is cached internally in the controller to avoid calls to get_lifecycle_state() in the real-time control loop. (`#2884 <https://github.com/ros-controls/ros2_control/pull/2884>`__)
 * Handles now also support ``float32``, ``uint8``, ``int8``, ``uint16``, ``int16``, ``uint32``, ``int32`` data types in addition to double and bool. (`#2879 <https://github.com/ros-controls/ros2_control/pull/2879>`__)
 * ``CommandInterface::is_limited()`` now returns ``bool`` by value instead of ``const bool &``, as the limited flag is now atomic to avoid a data race with the introspection sampler. (`#3618 <https://github.com/ros-controls/ros2_control/issues/3618>`__)
