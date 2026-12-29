@@ -16,7 +16,7 @@ controller_interface
   ``REGEX`` entries may mix plain interface names with patterns, and an interface matched by several entries is claimed only once. (`#3810 <https://github.com/ros-controls/ros2_control/pull/3810>`__)
 * Added new methods ``on_export_state_interfaces_list`` and ``on_export_reference_interfaces_list`` are added exporting the interface pointers for chainable controller. (`#2988 <https://github.com/ros-controls/ros2_control/pull/2988>`__)
 * The controller parameters ``update_rate``, ``is_async`` and ``type`` are now declared via ``generate_parameter_library``, so they come with a description and are documented in the :ref:`controller_manager user doc <doc/ros2_control/controller_manager/doc/userdoc:controller parameters>`. The deprecated ``thread_priority`` controller parameter is removed. (`#3782 <https://github.com/ros-controls/ros2_control/pull/3782>`__)
-* New controller parameters ``update_time_source`` (``now`` or ``cycle_start``) and ``update_period_source`` (``measured`` or ``nominal``) choose the ``time`` and ``period`` passed to the controller's ``update()``. The defaults keep the previous behavior. See :ref:`clocks <clocks>` for details.
+* New controller parameters ``update_time_source`` (``now`` or ``cycle_start``) and ``update_period_source`` (``measured`` or ``nominal``) choose the ``time`` and ``period`` passed to the controller's ``update()``. The defaults keep the previous behavior. See :ref:`clocks <clocks>` for details. (`#3976 <https://github.com/ros-controls/ros2_control/pull/3976>`__)
 
 controller_manager
 ******************
