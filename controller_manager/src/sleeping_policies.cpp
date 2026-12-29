@@ -30,7 +30,8 @@ bool sleep_for_sim_time(
   // Implement sleep logic for simulated time
   try
   {
-    cm->get_clock()->sleep_until(state.previous_time + state.period);
+    cm->get_clock()->sleep_until(
+      state.previous_time + state.period, cm->get_node_base_interface()->get_context());
   }
   catch (const std::runtime_error & e)
   {
