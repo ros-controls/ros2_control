@@ -23,6 +23,7 @@
 #include <exception>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -44,6 +45,9 @@ struct ControllerInterfaceBase::ControllerInterfaceBaseImpl
   std::shared_ptr<rclcpp_lifecycle::LifecycleNode> node_;
   std::unique_ptr<realtime_tools::AsyncFunctionHandler<return_type>> async_handler_;
   bool is_async_ = false;
+  UpdateTimeSource update_time_source_ = UpdateTimeSource::NOW;
+  /// Set only if the controller gets the nominal period instead of the measured one
+  std::optional<rclcpp::Duration> nominal_period_;
   std::shared_ptr<controller_interface_base::ParamListener> param_listener_;
   controller_interface::ControllerInterfaceParams ctrl_itf_params_;
   std::atomic_bool skip_async_triggers_ = false;
@@ -159,7 +163,8 @@ return_type ControllerInterfaceBase::init(
     // With automatically_declare_parameters_from_overrides, the overrides are already declared
     // without the generated descriptors, and the ParamListener skips declared parameters.
     // Undeclare them so that it declares them again from the overrides, with its descriptors.
-    for (const auto & name : {"update_rate", "is_async", "type"})
+    for (const auto & name :
+         {"update_rate", "is_async", "update_time_source", "update_period_source", "type"})
     {
       if (impl_->node_->has_parameter(name))
       {
@@ -311,6 +316,21 @@ const rclcpp_lifecycle::State & ControllerInterfaceBase::configure()
       }
     }
     impl_->is_async_ = base_params.is_async;
+    impl_->update_time_source_ = base_params.update_time_source == "cycle_start"
+                                   ? UpdateTimeSource::CYCLE_START
+                                   : UpdateTimeSource::NOW;
+    impl_->nominal_period_.reset();
+    if (base_params.update_period_source == "nominal")
+    {
+      if (params.update_rate == 0u)
+      {
+        RCLCPP_ERROR(
+          get_node()->get_logger(),
+          "The 'nominal' update_period_source needs an update rate higher than 0 Hz.");
+        return get_lifecycle_state();
+      }
+      impl_->nominal_period_ = rclcpp::Duration::from_seconds(1.0 / params.update_rate);
+    }
 
     const auto & logger = get_node()->get_logger();
     if (
@@ -400,6 +420,7 @@ ControllerUpdateStatus ControllerInterfaceBase::trigger_update(
   const rclcpp::Time & time, const rclcpp::Duration & period)
 {
   ControllerUpdateStatus status;
+  const rclcpp::Duration update_period = impl_->nominal_period_.value_or(period);
   impl_->trigger_stats_.total_triggers++;
   if (is_async())
   {
@@ -411,7 +432,7 @@ ControllerUpdateStatus ControllerInterfaceBase::trigger_update(
       return status;
     }
     const rclcpp::Time last_trigger_time = impl_->async_handler_->get_current_callback_time();
-    const auto result = impl_->async_handler_->trigger_async_callback(time, period);
+    const auto result = impl_->async_handler_->trigger_async_callback(time, update_period);
     if (!result.first)
     {
       impl_->trigger_stats_.failed_triggers++;
@@ -436,9 +457,10 @@ ControllerUpdateStatus ControllerInterfaceBase::trigger_update(
   {
     const auto start_time = std::chrono::steady_clock::now();
     status.successful = true;
-    status.result = update(time, period);
+    status.result = update(time, update_period);
     status.execution_time = std::chrono::duration_cast<std::chrono::nanoseconds>(
       std::chrono::steady_clock::now() - start_time);
+    // the periodicity statistics need the measured period, also if the controller gets the nominal
     status.period = period;
   }
   return status;
@@ -465,6 +487,11 @@ std::shared_ptr<const rclcpp_lifecycle::LifecycleNode> ControllerInterfaceBase::
 unsigned int ControllerInterfaceBase::get_update_rate() const
 {
   return impl_->ctrl_itf_params_.update_rate;
+}
+
+UpdateTimeSource ControllerInterfaceBase::get_update_time_source() const
+{
+  return impl_->update_time_source_;
 }
 
 bool ControllerInterfaceBase::is_async() const { return impl_->is_async_; }
