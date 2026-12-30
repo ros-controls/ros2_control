@@ -1644,6 +1644,17 @@ TEST_F(TestComponentParser, gripper_no_mimic_valid_config)
   EXPECT_EQ(hw_info[0].rw_rate, 0u);
 }
 
+TEST_F(TestComponentParser, empty_rw_rate_throws_error)
+{
+  auto urdf = ros2_control_test_assets::minimal_robot_urdf_with_different_hw_rw_rate;
+  const std::string valid_rate = R"(rw_rate="50")";
+  const auto pos = urdf.find(valid_rate);
+  ASSERT_NE(pos, std::string::npos);
+  urdf.replace(pos, valid_rate.size(), R"(rw_rate="")");
+
+  EXPECT_THROW(parse_control_resources_from_urdf(urdf), std::runtime_error);
+}
+
 TEST_F(TestComponentParser, negative_rw_rates_throws_error)
 {
   const auto urdf_to_test =
