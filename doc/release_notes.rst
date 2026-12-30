@@ -62,6 +62,7 @@ hardware_interface
 joint_limits
 ************
 * When a position command is beyond a soft limit, the ``JointSoftLimiter`` now moves it back towards the soft limit at no more than ``max_velocity`` instead of jumping straight to the soft limit in one update, so the hard velocity limit is always respected. (`#3798 <https://github.com/ros-controls/ros2_control/pull/3798>`__)
+* ``JointInterfacesSaturationLimiter`` and ``JointSoftLimiter`` now skip jerk clamping when ``has_jerk_limits`` is ``false``, so a stale or finite ``max_jerk`` no longer limits jerk commands.
 
 ros2controlcli
 **************

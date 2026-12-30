@@ -1274,6 +1274,30 @@ TEST_F(JointSoftLimiterTest, check_desired_jerk_only_cases)
   test_limit_enforcing(-1.5, -0.5, true);
 }
 
+TEST_F(JointSoftLimiterTest, when_jerk_limits_disabled_expect_no_jerk_enforcement)
+{
+  SetupNode("joint_saturation_limiter");
+  ASSERT_TRUE(Load());
+
+  joint_limits::JointLimits limits;
+  limits.has_jerk_limits = false;
+  limits.max_jerk = 0.5;
+  joint_limits::SoftJointLimits soft_limits;
+  ASSERT_TRUE(Init(limits, soft_limits));
+  ASSERT_TRUE(joint_limiter_->configure(last_commanded_state_));
+
+  rclcpp::Duration period(1, 0);
+  for (const double desired_jerk : {0.0, 0.6, 1.5, -0.6, -1.5})
+  {
+    desired_state_ = {};
+    actual_state_ = {};
+    desired_state_.jerk = desired_jerk;
+    ASSERT_FALSE(joint_limiter_->enforce(actual_state_, desired_state_, period));
+    EXPECT_TRUE(desired_state_.has_jerk());
+    EXPECT_NEAR(desired_state_.jerk.value(), desired_jerk, COMMON_THRESHOLD);
+  }
+}
+
 TEST_F(JointSoftLimiterTest, check_all_desired_references_limiting)
 {
   SetupNode("joint_saturation_limiter");
