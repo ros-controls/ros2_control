@@ -60,7 +60,7 @@ Controller Parameters
 
 The following parameters are declared by ``controller_interface`` on the node of every controller,
 independent of whether it runs synchronously or :ref:`asynchronously <running_controllers_asynchronously>`.
-``update_rate``, ``is_async`` and ``remap.*`` are read during the configure transition; ``type`` is declared read-only for documentation and validation of the parameter file only.
+``update_rate``, ``is_async``, ``update_time_source``, ``update_period_source`` and ``remap.*`` are read during the configure transition; ``type`` is declared read-only for documentation and validation of the parameter file only.
 
 .. generate_parameter_library_details::
   ../../controller_interface/src/controller_interface_parameters.yaml

@@ -3590,6 +3590,9 @@ controller_interface::return_type ControllerManager::update(
   rclcpp::Clock & node_clock = *get_clock();
   const bool node_clock_started = node_clock.started();
   const rclcpp::Time zero_time(0, 0, trigger_clock.get_clock_type());
+  // Controllers need ROS time, but the time argument is steady unless the simulation time is used
+  const rclcpp::Time cycle_start_time =
+    time.get_clock_type() == node_clock.get_clock_type() ? time : node_clock.now();
 
   rt_buffer_.deactivate_controllers_list.clear();
   for (const auto & loaded_controller : rt_controller_list)
@@ -3649,8 +3652,10 @@ controller_interface::return_type ControllerManager::update(
         // Catch exceptions thrown by the controller update function
         try
         {
-          const auto trigger_result =
-            loaded_controller.c->trigger_update(node_clock.now(), controller_actual_period);
+          const bool use_cycle_start_time = loaded_controller.c->get_update_time_source() ==
+                                            controller_interface::UpdateTimeSource::CYCLE_START;
+          const auto trigger_result = loaded_controller.c->trigger_update(
+            use_cycle_start_time ? cycle_start_time : node_clock.now(), controller_actual_period);
           trigger_status = trigger_result.successful;
           controller_ret = trigger_result.result;
           if (controller_ret != controller_interface::return_type::OK)

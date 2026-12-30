@@ -46,6 +46,22 @@ public:
   }
 };
 
+/// Records the arguments the last update() was called with.
+class RecordingControllerInterface : public TestableControllerInterface
+{
+public:
+  controller_interface::return_type update(
+    const rclcpp::Time & time, const rclcpp::Duration & period) override
+  {
+    last_time_ = time;
+    last_period_ = period;
+    return controller_interface::return_type::OK;
+  }
+
+  rclcpp::Time last_time_{0, 0, RCL_ROS_TIME};
+  rclcpp::Duration last_period_{0, 0};
+};
+
 class TestableControllerInterfaceInitError : public TestableControllerInterface
 {
 public:

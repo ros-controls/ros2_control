@@ -9,6 +9,28 @@ controller_interface_base:
     default_value: false,
     description: "If set to ``true``, the controller runs its ``update()`` method asynchronously in its own thread, configured via the ``async_parameters`` namespace. Read during the configure transition.",
   }
+  update_time_source: {
+    type: string,
+    default_value: "now",
+    description: "The ``time`` passed to the controller's ``update()``. ``now`` samples the ROS clock right before the controller is triggered. ``cycle_start`` uses the time at which the controller manager's ``update()`` started, so all the controllers using it get the same timestamp within a cycle. Read during the configure transition.",
+    validation: {
+      one_of<>: [[
+        "now",
+        "cycle_start",
+      ]],
+    }
+  }
+  update_period_source: {
+    type: string,
+    default_value: "measured",
+    description: "The ``period`` passed to the controller's ``update()``. ``measured`` is the time elapsed since the previous update of the controller. ``nominal`` is the constant ``1 / update_rate``, with the achievable update rate of the controller. It does not account for missed or delayed cycles, so a controller integrating it falls behind the real time after a missed cycle. Read during the configure transition.",
+    validation: {
+      one_of<>: [[
+        "measured",
+        "nominal",
+      ]],
+    }
+  }
   type: {
     type: string,
     default_value: "",

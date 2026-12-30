@@ -197,6 +197,105 @@ INSTANTIATE_TEST_SUITE_P(
     std::vector<std::string>{"joint1/effort:=joint1/"},
     std::vector<std::string>{"joint1/effort:=/"}));
 
+class UpdatePeriodSourceTest : public ::testing::Test
+{
+public:
+  void SetUp() override
+  {
+    rclcpp::init(0, nullptr);
+    controller_interface::ControllerInterfaceParams params;
+    params.controller_name = TEST_CONTROLLER_NAME;
+    params.update_rate = 1000;
+    params.controller_manager_update_rate = 1000;
+    params.node_options = controller_.define_custom_node_options();
+    ASSERT_EQ(controller_.init(params), controller_interface::return_type::OK);
+  }
+
+  void TearDown() override
+  {
+    controller_.get_node()->shutdown();
+    rclcpp::shutdown();
+  }
+
+  void configure(const std::vector<rclcpp::Parameter> & parameters)
+  {
+    for (const auto & parameter : parameters)
+    {
+      ASSERT_TRUE(controller_.get_node()->set_parameter(parameter).successful);
+    }
+    ASSERT_EQ(controller_.configure().id(), lifecycle_msgs::msg::State::PRIMARY_STATE_INACTIVE);
+  }
+
+  RecordingControllerInterface controller_;
+  const rclcpp::Time time_{12, 345, RCL_ROS_TIME};
+  const rclcpp::Duration measured_period_ = rclcpp::Duration::from_seconds(0.0123);
+};
+
+TEST_F(UpdatePeriodSourceTest, measured_period_is_passed_by_default)
+{
+  configure({});
+  const auto status = controller_.trigger_update(time_, measured_period_);
+  EXPECT_EQ(controller_.last_time_, time_);
+  EXPECT_EQ(controller_.last_period_, measured_period_);
+  EXPECT_EQ(status.period.value(), measured_period_);
+}
+
+TEST_F(UpdatePeriodSourceTest, nominal_period_uses_the_achievable_rate)
+{
+  // 400 Hz is not achievable at 1000 Hz, it is rounded to 333 Hz
+  configure(
+    {rclcpp::Parameter("update_rate", 400), rclcpp::Parameter("update_period_source", "nominal")});
+  ASSERT_NE(controller_.get_update_rate(), 400u);
+  const auto status = controller_.trigger_update(time_, measured_period_);
+  EXPECT_EQ(controller_.last_time_, time_);
+  EXPECT_EQ(
+    controller_.last_period_, rclcpp::Duration::from_seconds(1.0 / controller_.get_update_rate()));
+  EXPECT_EQ(status.period.value(), measured_period_)
+    << "The periodicity statistics need the measured period";
+}
+
+TEST_F(UpdatePeriodSourceTest, nominal_period_is_passed_to_async_controllers)
+{
+  configure(
+    {rclcpp::Parameter("is_async", true), rclcpp::Parameter("update_period_source", "nominal")});
+  ASSERT_TRUE(controller_.trigger_update(time_, measured_period_).successful);
+  controller_.wait_for_trigger_update_to_finish();
+  EXPECT_EQ(controller_.last_period_, rclcpp::Duration::from_seconds(0.001));
+}
+
+TEST_F(UpdatePeriodSourceTest, invalid_sources_are_rejected_at_runtime)
+{
+  for (const auto & name : {"update_time_source", "update_period_source"})
+  {
+    ASSERT_TRUE(controller_.get_node()->has_parameter(name)) << name;
+    EXPECT_FALSE(
+      controller_.get_node()->set_parameter(rclcpp::Parameter(name, "invalid")).successful)
+      << name;
+  }
+}
+
+class InvalidUpdateSourceTest : public ::testing::TestWithParam<std::string>
+{
+};
+
+TEST_P(InvalidUpdateSourceTest, invalid_override_fails_init)
+{
+  rclcpp::init(0, nullptr);
+  TestableControllerInterface controller;
+  controller_interface::ControllerInterfaceParams params;
+  params.controller_name = TEST_CONTROLLER_NAME;
+  params.update_rate = 100;
+  params.controller_manager_update_rate = 100;
+  params.node_options = controller.define_custom_node_options().parameter_overrides(
+    {rclcpp::Parameter(GetParam(), "invalid")});
+  EXPECT_EQ(controller.init(params), controller_interface::return_type::ERROR);
+  rclcpp::shutdown();
+}
+
+INSTANTIATE_TEST_SUITE_P(
+  InvalidUpdateSources, InvalidUpdateSourceTest,
+  ::testing::Values("update_time_source", "update_period_source"));
+
 TEST(TestableControllerInterface, setting_update_rate_in_configure)
 {
   // mocks the declaration of overrides parameters in a yaml file

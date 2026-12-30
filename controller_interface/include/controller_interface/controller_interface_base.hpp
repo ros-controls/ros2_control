@@ -82,6 +82,18 @@ struct InterfaceConfiguration
   std::vector<std::string> names = {};
 };
 
+/// Source of the time passed to the update method of a controller.
+/**
+ * @enum NOW - ROS time sampled right before the controller is triggered.
+ * @enum CYCLE_START - Time at which the update of the controller manager started, shared by all the
+ * controllers using it.
+ */
+enum class UpdateTimeSource : std::uint8_t
+{
+  NOW,
+  CYCLE_START,
+};
+
 struct ControllerUpdateStats
 {
   void reset()
@@ -203,8 +215,10 @@ public:
    * current states.
    * @note This method needs to be real-time safe and thread-safe to be called in the control loop.
    *
-   * @param[in] time The time at the start of this control loop iteration
-   * @param[in] period The measured time since the last control loop iteration
+   * @param[in] time The current time, or the start time of the controller manager's update,
+   * depending on the `update_time_source` parameter
+   * @param[in] period The measured time since the last update of the controller, or the constant
+   * 1 / update_rate, depending on the `update_period_source` parameter
    * @returns return_type::OK if update is successfully, otherwise return_type::ERROR.
    */
   virtual return_type update(const rclcpp::Time & time, const rclcpp::Duration & period) = 0;
@@ -215,8 +229,10 @@ public:
    * controller synchronously or asynchronously, based on the controller configuration.
    * @note This method needs to be real-time safe and thread-safe to be called in the control loop.
    *
-   * @param[in] time The time at the start of this control loop iteration
-   * @param[in] period The measured time taken by the last control loop iteration
+   * @param[in] time The time to pass to the update method, see get_update_time_source()
+   * @param[in] period The measured time since the last update of the controller. The update method
+   * gets 1 / update_rate instead if the `update_period_source` parameter is `nominal`; the period
+   * in the returned status is always the measured one.
    * @returns ControllerUpdateStatus. The status contains information if the update was triggered
    * successfully, the result of the update method and the execution duration of the update method.
    */
@@ -246,6 +262,13 @@ public:
   uint8_t get_lifecycle_id() const;
 
   unsigned int get_update_rate() const;
+
+  /**
+   * @brief Time the controller manager has to pass to trigger_update(), from the
+   * `update_time_source` parameter. Parsed on configure.
+   * @note This method is real-time safe.
+   */
+  UpdateTimeSource get_update_time_source() const;
 
   /**
    * @brief Command interface remapping parsed from the `remap.command_interfaces` parameter.
