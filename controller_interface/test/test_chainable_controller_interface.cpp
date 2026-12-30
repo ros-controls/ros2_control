@@ -14,8 +14,11 @@
 
 #include "test_chainable_controller_interface.hpp"
 
+#include <algorithm>
 #include <memory>
 #include <stdexcept>
+#include <string>
+#include <vector>
 
 #include "gmock/gmock.h"
 
@@ -38,6 +41,49 @@ TEST_F(ChainableControllerInterfaceTest, default_returns)
 
   EXPECT_TRUE(controller.is_chainable());
   EXPECT_FALSE(controller.is_in_chained_mode());
+  EXPECT_TRUE(
+    controller.check_claimed_reference_interfaces({"testable_chainable_controller/test_itf"}));
+}
+
+TEST_F(ChainableControllerInterfaceTest, check_claimed_reference_interfaces)
+{
+  TestableChainableControllerInterface controller;
+
+  controller_interface::ControllerInterfaceParams params;
+  params.controller_name = TEST_CONTROLLER_NAME;
+  params.robot_description = "";
+  params.update_rate = 50;
+  params.node_namespace = "";
+  params.node_options = controller.define_custom_node_options();
+  ASSERT_EQ(controller.init(params), controller_interface::return_type::OK);
+
+  const std::vector<std::string> pos_only = {"testable_chainable_controller/position"};
+  const std::vector<std::string> vel_only = {"testable_chainable_controller/velocity"};
+  const std::vector<std::string> pos_and_vel = {
+    "testable_chainable_controller/position", "testable_chainable_controller/velocity"};
+
+  // Default accepts any subset.
+  EXPECT_TRUE(controller.check_claimed_reference_interfaces(vel_only));
+  EXPECT_EQ(controller.last_checked_reference_interfaces_, vel_only);
+
+  // Override can reject unsupported subsets and works while the controller is ACTIVE.
+  controller.check_claimed_reference_interfaces_cb_ = [](const std::vector<std::string> & claimed)
+  {
+    return std::find(claimed.begin(), claimed.end(), "testable_chainable_controller/position") !=
+           claimed.end();
+  };
+
+  controller.configure();
+  controller.get_node()->activate();
+
+  EXPECT_FALSE(controller.check_claimed_reference_interfaces(vel_only));
+  EXPECT_EQ(controller.last_checked_reference_interfaces_, vel_only);
+
+  EXPECT_TRUE(controller.check_claimed_reference_interfaces(pos_only));
+  EXPECT_EQ(controller.last_checked_reference_interfaces_, pos_only);
+
+  EXPECT_TRUE(controller.check_claimed_reference_interfaces(pos_and_vel));
+  EXPECT_EQ(controller.last_checked_reference_interfaces_, pos_and_vel);
 }
 
 TEST_F(ChainableControllerInterfaceTest, export_state_interfaces)

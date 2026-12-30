@@ -16,6 +16,7 @@
 #define CONTROLLER_INTERFACE__CONTROLLER_INTERFACE_HPP_
 
 #include <memory>
+#include <string>
 #include <vector>
 
 #include "controller_interface/controller_interface_base.hpp"
@@ -64,6 +65,14 @@ public:
    * @returns false.
    */
   bool is_in_chained_mode() const final;
+
+  /**
+   * @brief Controller is not chainable, therefore no reference interfaces can be claimed.
+   *
+   * @returns false.
+   */
+  bool check_claimed_reference_interfaces(
+    const std::vector<std::string> & claimed_reference_interfaces) final;
 };
 
 using ControllerInterfaceSharedPtr = std::shared_ptr<ControllerInterface>;

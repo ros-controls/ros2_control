@@ -61,6 +61,9 @@ public:
 
   bool is_in_chained_mode() const final;
 
+  bool check_claimed_reference_interfaces(
+    const std::vector<std::string> & claimed_reference_interfaces) final;
+
 protected:
   /**
    * @brief Virtual method implemented by chainable controllers to export read-only interfaces.
@@ -101,6 +104,23 @@ protected:
    * chained mode.
    */
   virtual bool on_set_chained_mode(bool chained_mode);
+
+  /**
+   * @brief Virtual method that a chainable controller can override to check which of its
+   * reference interfaces are claimed before a chained mode switch.
+   *
+   * Called in the controller manager service thread before accepting a controller switch. Return
+   * false to reject a switch when the claimed reference interfaces are not supported together.
+   * This screens the proposed switch plan before execution; it does not re-validate surviving
+   * claims if another controller later fails during lifecycle activation in BEST_EFFORT mode.
+   *
+   * @param[in] claimed_reference_interfaces Full names of this controller's reference interfaces
+   * that will be claimed after the switch.
+   * @returns true if the claimed reference interfaces are supported, false to reject the switch.
+   * @default returns true so existing controllers accept any subset of reference interfaces.
+   */
+  virtual bool on_check_claimed_reference_interfaces(
+    const std::vector<std::string> & claimed_reference_interfaces);
 
   /**
    * @brief Update reference from input topics when not in chained mode.

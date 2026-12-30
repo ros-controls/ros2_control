@@ -15,10 +15,12 @@
 #include "test_chainable_controller.hpp"
 
 #include <cstdint>
+#include <functional>
 #include <memory>
 #include <stdexcept>
 #include <string>
 #include <tuple>
+#include <utility>
 #include <vector>
 
 #include "lifecycle_msgs/msg/state.hpp"
@@ -267,6 +269,19 @@ TestChainableController::on_export_reference_interfaces_list()
   return reference_interfaces;
 }
 
+bool TestChainableController::on_check_claimed_reference_interfaces(
+  const std::vector<std::string> & claimed_reference_interfaces)
+{
+  ++check_claimed_reference_interfaces_calls_;
+  last_checked_reference_interfaces_ = claimed_reference_interfaces;
+  if (check_claimed_reference_interfaces_cb_)
+  {
+    return check_claimed_reference_interfaces_cb_(claimed_reference_interfaces);
+  }
+  return controller_interface::ChainableControllerInterface::on_check_claimed_reference_interfaces(
+    claimed_reference_interfaces);
+}
+
 void TestChainableController::set_command_interface_configuration(
   const controller_interface::InterfaceConfiguration & cfg)
 {
@@ -297,6 +312,12 @@ void TestChainableController::set_imu_sensor_name(const std::string & name)
   {
     imu_sensor_ = std::make_unique<semantic_components::IMUSensor>(name);
   }
+}
+
+void TestChainableController::set_check_claimed_reference_interfaces_callback(
+  std::function<bool(const std::vector<std::string> &)> callback)
+{
+  check_claimed_reference_interfaces_cb_ = std::move(callback);
 }
 
 std::vector<double> TestChainableController::get_state_interface_data() const

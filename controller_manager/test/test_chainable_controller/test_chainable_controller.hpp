@@ -15,6 +15,7 @@
 #ifndef TEST_CHAINABLE_CONTROLLER__TEST_CHAINABLE_CONTROLLER_HPP_
 #define TEST_CHAINABLE_CONTROLLER__TEST_CHAINABLE_CONTROLLER_HPP_
 
+#include <functional>
 #include <memory>
 #include <string>
 #include <vector>
@@ -61,6 +62,9 @@ public:
   std::vector<hardware_interface::CommandInterface::SharedPtr> on_export_reference_interfaces_list()
     override;
 
+  bool on_check_claimed_reference_interfaces(
+    const std::vector<std::string> & claimed_reference_interfaces) override;
+
   controller_interface::return_type update_reference_from_subscribers(
     const rclcpp::Time & time, const rclcpp::Duration & period) override;
 
@@ -79,6 +83,9 @@ public:
 
   void set_imu_sensor_name(const std::string & name);
 
+  void set_check_claimed_reference_interfaces_callback(
+    std::function<bool(const std::vector<std::string> &)> callback);
+
   std::vector<double> get_state_interface_data() const;
 
   size_t internal_counter;
@@ -89,6 +96,9 @@ public:
   std::vector<std::string> reference_interface_names_ = {};
   std::vector<std::string> state_interfaces_to_export_ = {};
   std::unique_ptr<semantic_components::IMUSensor> imu_sensor_;
+  std::function<bool(const std::vector<std::string> &)> check_claimed_reference_interfaces_cb_;
+  std::vector<std::string> last_checked_reference_interfaces_;
+  size_t check_claimed_reference_interfaces_calls_ = 0u;
 
   realtime_tools::RealtimeThreadSafeBox<CmdType> rt_command_;
   rclcpp::Subscription<CmdType>::SharedPtr joints_command_subscriber_;

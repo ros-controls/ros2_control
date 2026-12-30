@@ -381,6 +381,23 @@ public:
   virtual bool is_in_chained_mode() const = 0;
 
   /**
+   * @brief Check if a set of claimed reference interfaces is valid for chained mode.
+   *
+   * Called by the controller manager in the service thread before accepting a controller switch
+   * that changes the reference interfaces claimed from this controller.
+   *
+   * @note **The method is not real-time safe and shouldn't be called in the RT control loop.**
+   * This screens the proposed switch plan before execution; it does not re-validate surviving
+   * claims if another controller later fails during lifecycle activation in BEST_EFFORT mode.
+   *
+   * @param[in] claimed_reference_interfaces Full names of this controller's reference interfaces
+   * that will be claimed after the switch.
+   * @returns true if the claimed reference interfaces are supported, false to reject the switch.
+   */
+  virtual bool check_claimed_reference_interfaces(
+    const std::vector<std::string> & claimed_reference_interfaces);
+
+  /**
    * @brief Method to wait for any running async update cycle to finish after finishing the current
    * cycle. This is needed to be called before deactivating the controller by the
    * controller_manager, so that the interfaces still exist when the controller finishes its cycle

@@ -14,6 +14,7 @@
 
 #include "controller_interface/controller_interface.hpp"
 
+#include <string>
 #include <vector>
 
 namespace controller_interface
@@ -37,5 +38,11 @@ ControllerInterface::export_reference_interfaces()
 bool ControllerInterface::set_chained_mode(bool /*chained_mode*/) { return false; }
 
 bool ControllerInterface::is_in_chained_mode() const { return false; }
+
+bool ControllerInterface::check_claimed_reference_interfaces(
+  const std::vector<std::string> & /*claimed_reference_interfaces*/)
+{
+  return false;
+}
 
 }  // namespace controller_interface
