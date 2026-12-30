@@ -67,6 +67,7 @@ ros2controlcli
 **************
 * Added CLI support for invoking controller cleanup. (`#2414 <https://github.com/ros-controls/ros2_control/pull/2414>`__)
 * Add option ``--all-inactive`` to ``unload_controller`` verb. (`#3466 <https://github.com/ros-controls/ros2_control/pull/3466>`__)
+* ``ros2 control switch_controllers --switch-timeout`` now parses its argument as a float so passing a value no longer passes a string to ``rclpy.duration.Duration``.
 
 rqt_controller_manager
 **********************
