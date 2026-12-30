@@ -1015,8 +1015,7 @@ std::vector<HardwareInfo> parse_control_resources_from_urdf(const std::string & 
     const tinyxml2::XMLElement * model_it = robot_it->FirstChildElement(kModelTag);
     if (model_it == nullptr)
     {
-      throw std::runtime_error(
-        fmt::format(FMT_COMPILE("no '{}' tag found in the SDF"), kModelTag));
+      throw std::runtime_error(fmt::format(FMT_COMPILE("no '{}' tag found in the SDF"), kModelTag));
     }
     ros2_control_it = model_it->FirstChildElement(kROS2ControlTag);
   }
