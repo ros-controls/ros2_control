@@ -78,51 +78,6 @@ protected:
   std::future<void> executor_spin_future_;
 };
 
-<<<<<<< HEAD
-=======
-std::vector<rclcpp::Parameter> all_hardware_in(const std::string & state)
-{
-  return {rclcpp::Parameter(
-    "hardware_components_initial_state." + state,
-    std::vector<std::string>{"TestActuatorHardware", "TestSensorHardware", "TestSystemHardware"})};
-}
-
-class SleepingPoliciesWithUnconfiguredHardwareTest : public SleepingPoliciesTest
-{
-public:
-  SleepingPoliciesWithUnconfiguredHardwareTest()
-  : SleepingPoliciesTest(all_hardware_in("unconfigured"))
-  {
-  }
-};
-
-class SleepingPoliciesWithInactiveHardwareTest : public SleepingPoliciesTest
-{
-public:
-  SleepingPoliciesWithInactiveHardwareTest() : SleepingPoliciesTest(all_hardware_in("inactive")) {}
-};
-
-/// A short cycle without active hardware must sleep for the period instead of minimum_cycle_time.
-void expect_periodic_sleep_on_short_cycle(
-  const std::shared_ptr<controller_manager::ControllerManager> & cm)
-{
-  ASSERT_FALSE(cm->has_active_hardware_components());
-  const controller_manager::ControlLoopTimingConfig config{
-    .expect_blocking_read_write = true, .minimum_cycle_time = kMinimumCycleTimeS};
-  controller_manager::ControlLoopState state;
-  state.period = std::chrono::nanoseconds(1'000'000'000 / kUpdateRateHz);
-  state.next_iteration_time = std::chrono::steady_clock::now();
-  state.previous_time = rclcpp::Time(1, 0);
-  state.cycle_end_time =
-    state.previous_time + rclcpp::Duration::from_seconds(kMinimumCycleTimeS / 2);
-
-  const auto elapsed =
-    measure_execution([&]() { sleep_for_blocking_read_write(cm, config, state); });
-
-  expect_sleep_for_period(elapsed, state.period);
-}
-
->>>>>>> 89197ed (Check sleep duration upper bounds only in strict timing mode tests (#3960))
 }  // namespace
 
 TEST_F(SleepingPoliciesTest, sleep_for_blocking_read_write_does_not_sleep_when_cycle_is_long_enough)
