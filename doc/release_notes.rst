@@ -65,6 +65,7 @@ joint_limits
 
 ros2controlcli
 **************
+* On macOS, ``ros2 control view_controller_chains`` now opens the diagram in the default viewer even when neither ``DISPLAY`` nor ``WAYLAND_DISPLAY`` is set.
 * Added CLI support for invoking controller cleanup. (`#2414 <https://github.com/ros-controls/ros2_control/pull/2414>`__)
 * Add option ``--all-inactive`` to ``unload_controller`` verb. (`#3466 <https://github.com/ros-controls/ros2_control/pull/3466>`__)
 * ``ros2 control switch_controllers --switch-timeout`` now parses its argument as a float so passing a value no longer passes a string to ``rclpy.duration.Duration``.
