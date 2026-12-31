@@ -1541,14 +1541,30 @@ TEST_F(TestComponentParser, successfully_parse_parameter_empty)
   }
 }
 
-TEST_F(TestComponentParser, successfully_parse_valid_urdf_async_invalid_thread_priority)
+TEST_F(TestComponentParser, invalid_async_thread_priority_throws_error)
 {
-  std::string urdf_to_test = std::string(ros2_control_test_assets::urdf_head) +
-                             "<ros2_control name='TestActuatorHardware' type='actuator' "
-                             "is_async='true' thread_priority='-30'/>" +
-                             std::string(ros2_control_test_assets::urdf_tail);
-  ;
-  ASSERT_THROW(parse_control_resources_from_urdf(urdf_to_test), std::runtime_error);
+  const std::string valid_priority = R"(thread_priority="30")";
+
+  for (const std::string invalid_priority : {"-30", "0", "abc"})
+  {
+    SCOPED_TRACE(invalid_priority);
+
+    auto urdf = ros2_control_test_assets::minimal_async_robot_urdf;
+    const auto pos = urdf.find(valid_priority);
+    ASSERT_NE(pos, std::string::npos);
+
+    urdf.replace(pos, valid_priority.size(), "thread_priority=\"" + invalid_priority + "\"");
+
+    try
+    {
+      parse_control_resources_from_urdf(urdf);
+      FAIL() << "Expected invalid thread priority to be rejected";
+    }
+    catch (const std::runtime_error & e)
+    {
+      EXPECT_THAT(std::string(e.what()), HasSubstr("thread_priority"));
+    }
+  }
 }
 
 TEST_F(TestComponentParser, negative_size_throws_error)
