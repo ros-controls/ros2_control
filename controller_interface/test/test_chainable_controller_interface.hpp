@@ -70,7 +70,7 @@ public:
 
     command_interfaces.push_back(
       hardware_interface::CommandInterface(
-        name_prefix_of_reference_interfaces_, "test_itf", &reference_interfaces_[0]));
+        name_prefix_of_reference_interfaces_, "test_itf", reference_interfaces_.data()));
 
     return command_interfaces;
   }
