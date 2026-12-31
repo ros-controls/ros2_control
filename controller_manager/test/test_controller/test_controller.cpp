@@ -110,6 +110,14 @@ CallbackReturn TestController::on_configure(const rclcpp_lifecycle::State & /*pr
   return CallbackReturn::SUCCESS;
 }
 
+CallbackReturn TestController::on_activate(const rclcpp_lifecycle::State & /*previous_state*/)
+{
+  // Resize to the number of claimed command interfaces. The number of configured names is wrong for
+  // interface_configuration_type::ALL (0 names).
+  external_commands_for_testing_.resize(command_interfaces_.size(), 0.0);
+  return CallbackReturn::SUCCESS;
+}
+
 CallbackReturn TestController::on_cleanup(const rclcpp_lifecycle::State & /*previous_state*/)
 {
   if (simulate_cleanup_failure)
