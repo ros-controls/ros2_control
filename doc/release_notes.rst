@@ -43,6 +43,7 @@ controller_manager
 * With ``hardware_synchronization.expect_blocking_read_write``, the control loop now sleeps periodically at ``update_rate`` without warning when a cycle didn't block while no hardware component is ``active``, instead of spinning at ``minimum_cycle_time``. (`#3825 <https://github.com/ros-controls/ros2_control/pull/3825>`__)
 * A controller's ``<controller_name>.stats/*`` statistics are now registered only once it is successfully added, so a failed or duplicate load no longer leaves stale or duplicate entries. Controllers added through ``add_controller`` now also get these statistics. (`#3879 <https://github.com/ros-controls/ros2_control/pull/3879>`__)
 * The launch test helpers of ``controller_manager.test_utils`` moved to the new ``controller_manager_testing`` package. ``controller_manager.test_utils`` still re-exports them with a ``FutureWarning`` and will be removed after Lyrical. Then ``controller_manager`` also drops its runtime dependency on ``controller_manager_testing``, so installing it no longer pulls in ``launch_testing_ros`` and ``launch_testing``. See the migration guide. (`#3819 <https://github.com/ros-controls/ros2_control/issues/3819>`__)
+* New parameters ``publish_introspection_data`` and ``publish_statistics`` turn off the publishing on the ``~/introspection_data`` and ``~/statistics`` topics, which saves time in the real-time loop and the CPU usage of the publisher threads. Both are ``true`` by default. (`#3953 <https://github.com/ros-controls/ros2_control/pull/3953>`__)
 
 hardware_interface
 ******************
@@ -57,6 +58,7 @@ hardware_interface
 * The new real-time safe ``ResourceManager::has_active_components()`` tells whether any hardware component is ``active``. (`#3825 <https://github.com/ros-controls/ros2_control/pull/3825>`__)
 * A ``TimeWindowStatistics`` type is added next to ``MovingAverageStatistics``: average, minimum, maximum and standard deviation over the samples of the last ``window_duration`` seconds, in constant memory independent of the sample rate. The hardware components collect their read/write periodicity and execution time in it too, exposed as ``HardwareComponentStatisticsData::recent_periodicity`` and ``HardwareComponentStatisticsData::recent_execution_time`` and enabled through ``ResourceManagerParams::hardware_components_statistics_window_duration``. The read and write execution times of asynchronous components are now recorded once per completed read or write, instead of being repeated on every cycle while the async thread is busy or stalled (e.g. with the ``detached`` scheduling policy). (`#3749 <https://github.com/ros-controls/ros2_control/pull/3749>`__)
 * ``sdformat_urdf`` is now a test dependency instead of a runtime dependency, so installs of ``hardware_interface`` no longer pull in SDFormat and the Gazebo libraries. If an SDF robot description fails to parse, the error now points to ``sdformat_urdf``. See the migration guide if you use SDF descriptions without ``gz_ros2_control``. (`#3820 <https://github.com/ros-controls/ros2_control/issues/3820>`__)
+* ``ros2_control_node`` no longer aborts when loading the hardware fails after some interfaces were already imported. It keeps waiting for a corrected robot description. (`#3940 <https://github.com/ros-controls/ros2_control/issues/3940>`__)
 
 joint_limits
 ************
@@ -66,6 +68,7 @@ ros2controlcli
 **************
 * Added CLI support for invoking controller cleanup. (`#2414 <https://github.com/ros-controls/ros2_control/pull/2414>`__)
 * Add option ``--all-inactive`` to ``unload_controller`` verb. (`#3466 <https://github.com/ros-controls/ros2_control/pull/3466>`__)
+* ``ros2 control switch_controllers --switch-timeout`` now parses its argument as a float so passing a value no longer passes a string to ``rclpy.duration.Duration``.
 
 rqt_controller_manager
 **********************

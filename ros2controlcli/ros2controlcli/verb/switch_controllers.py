@@ -55,6 +55,7 @@ class SwitchControllersVerb(VerbExtension):
         parser.add_argument("--activate-asap", action="store_true", help="Start asap controllers")
         parser.add_argument(
             "--switch-timeout",
+            type=float,
             default=5.0,
             required=False,
             help="Timeout for switching controllers",

@@ -11,7 +11,6 @@ set(THIS_PACKAGE_INCLUDE_DEPENDS
   diagnostic_msgs
   diagnostic_updater
   fmt
-  generate_parameter_library
   hardware_interface
   lifecycle_msgs
   pluginlib
@@ -30,6 +29,8 @@ find_package(backward_ros REQUIRED)
 foreach(Dependency IN ITEMS ${THIS_PACKAGE_INCLUDE_DEPENDS})
   find_package(${Dependency} REQUIRED)
 endforeach()
+# only needed at build time, so it is not exported to downstream packages
+find_package(generate_parameter_library REQUIRED)
 
 generate_parameter_library(controller_manager_parameters
   src/controller_manager_parameters.yaml
@@ -321,6 +322,9 @@ if(BUILD_TESTING)
     controller_manager
     ros2_control_test_assets::ros2_control_test_assets
   )
+  target_compile_definitions(
+    test_sleeping_policies
+    PRIVATE ROS2_CONTROL_STRICT_TIMING_TESTS=$<BOOL:${ROS2_CONTROL_STRICT_TIMING_TESTS}>)
 
   find_package(ament_cmake_pytest REQUIRED)
   install(FILES test/test_ros2_control_node.yaml
