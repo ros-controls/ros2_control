@@ -278,6 +278,14 @@ class TestSystem : public SystemInterface
     const std::vector<std::string> & stop_interfaces) override
   {
     check_injected_failure("prepare_command_mode_switch");
+    // lets tests accept the start of interfaces but refuse to stop them later
+    const auto & params = get_hardware_info().hardware_parameters;
+    if (
+      !stop_interfaces.empty() && params.count("fail_on_prepare_stop") &&
+      hardware_interface::parse_bool(params.at("fail_on_prepare_stop")))
+    {
+      return return_type::ERROR;
+    }
     return SystemInterface::prepare_command_mode_switch(start_interfaces, stop_interfaces);
   }
 
