@@ -15,6 +15,7 @@
 #include "test_led_rgb_device.hpp"
 
 #include <algorithm>
+#include <limits>
 
 void LedDeviceTest::SetUp()
 {
@@ -86,6 +87,11 @@ TEST_F(LedDeviceTest, validate_all)
   EXPECT_NEAR(led_r->get_optional().value(), test_led_values_cmd[0], float_tolerance);
   EXPECT_NEAR(led_g->get_optional().value(), test_led_values_cmd[1], float_tolerance);
   EXPECT_NEAR(led_b->get_optional().value(), test_led_values_cmd[2], float_tolerance);
+
+  // NaN is not in [0, 1] and must be rejected without touching the interfaces
+  temp_message.g = std::numeric_limits<float>::quiet_NaN();
+  EXPECT_FALSE(led_device_->set_values_from_message(temp_message));
+  EXPECT_NEAR(led_g->get_optional().value(), test_led_values_cmd[1], float_tolerance);
 
   // Release command interfaces
   led_device_->release_interfaces();

@@ -50,7 +50,7 @@ public:
    * Set the values of the LED RGB device from a ColorRGBA message.
    *
    * @details Sets the values of the red, green, and blue channels from the message.
-   * If any of the values are out of the range [0, 1], the function fails and returns false.
+   * If any of the values is NaN or out of the range [0, 1], the function fails and returns false.
    *
    * @param[in] message ColorRGBA message
    *
@@ -58,9 +58,9 @@ public:
    */
   bool set_values_from_message(const std_msgs::msg::ColorRGBA & message) override
   {
-    if (
-      message.r < 0 || message.r > 1 || message.g < 0 || message.g > 1 || message.b < 0 ||
-      message.b > 1)
+    // negated form so that NaN is rejected too
+    const auto in_range = [](float v) { return v >= 0.0f && v <= 1.0f; };
+    if (!in_range(message.r) || !in_range(message.g) || !in_range(message.b))
     {
       return false;
     }

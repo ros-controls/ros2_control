@@ -16,6 +16,7 @@
 #define SEMANTIC_COMPONENTS__SEMANTIC_COMPONENT_INTERFACE_HPP_
 
 #include <functional>
+#include <limits>
 #include <string>
 #include <vector>
 
@@ -68,8 +69,8 @@ public:
    * The function should be used in "state_interface_configuration()" of a controller to provide
    * standardized interface names for the semantic component.
    *
-   * Default implementation defined state interfaces as "name/NR" where NR is number
-   * from 0 to size of values;
+   * Default implementation defines state interfaces as "name/NR" where NR is a number
+   * from 1 to the size given in the constructor.
    * @return list of strings with state interface names for the semantic component.
    */
   virtual std::vector<std::string> get_state_interface_names()
@@ -87,21 +88,28 @@ public:
   /**
    * @brief Return all values.
    *
-   * @return true if it gets all the values, else false
+   * The vector's previous contents are replaced. Its capacity must equal the number of state
+   * interfaces, so the call never allocates and the same vector can be reused every cycle.
+   *
+   * @param[out] values the values of the state interfaces, NaN for any that could not be read.
+   * @return true if all values were read, false if the capacity does not match (values left
+   * untouched) or if any interface could not be read.
    */
   bool get_values(std::vector<double> & values) const
   {
-    // check we have sufficient memory
     if (values.capacity() != state_interfaces_.size())
     {
       return false;
     }
-    // insert all the values
-    for (auto i = 0u; i < state_interfaces_.size(); ++i)
+    values.clear();
+    bool all_read = true;
+    for (const auto & state_interface : state_interfaces_)
     {
-      values.emplace_back(state_interfaces_[i].get().get_optional().value());
+      const auto data = state_interface.get().get_optional();
+      all_read &= data.has_value();
+      values.emplace_back(data.value_or(std::numeric_limits<double>::quiet_NaN()));
     }
-    return true;
+    return all_read;
   }
 
   /**
