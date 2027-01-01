@@ -105,3 +105,11 @@ TEST(RangeSensorTest, reports_nan_when_value_lock_is_unavailable)
   ASSERT_TRUE(range_sensor.get_values_as_message(message));
   EXPECT_TRUE(std::isnan(message.range));
 }
+
+TEST(RangeSensorTest, reports_nan_and_false_without_interfaces)
+{
+  TestableRangeSensor range_sensor(SENSOR_NAME);
+  sensor_msgs::msg::Range message;
+  EXPECT_FALSE(range_sensor.get_values_as_message(message));
+  EXPECT_TRUE(std::isnan(message.range));
+}

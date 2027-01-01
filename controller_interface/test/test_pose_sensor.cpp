@@ -151,3 +151,12 @@ TEST_F(PoseSensorTest, unavailable_field_starts_as_nan_and_keeps_its_last_value)
   ASSERT_TRUE(sensor.get_values_as_message(message));
   EXPECT_DOUBLE_EQ(message.orientation.x, 3.0);
 }
+
+TEST(PoseSensorWithoutInterfacesTest, reports_nan_and_false)
+{
+  semantic_components::PoseSensor sensor("pose_sensor");
+  geometry_msgs::msg::Pose message;
+  EXPECT_FALSE(sensor.get_values_as_message(message));
+  EXPECT_TRUE(std::isnan(message.orientation.w));
+  EXPECT_TRUE(std::isnan(sensor.get_position()[0]));
+}

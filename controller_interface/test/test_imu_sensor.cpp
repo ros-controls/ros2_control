@@ -180,3 +180,12 @@ TEST_F(IMUSensorTest, unavailable_field_starts_as_nan_and_keeps_its_last_value)
   ASSERT_TRUE(sensor.get_values_as_message(message));
   EXPECT_DOUBLE_EQ(message.orientation.w, 3.0);
 }
+
+TEST(IMUSensorWithoutInterfacesTest, reports_nan_and_false)
+{
+  semantic_components::IMUSensor sensor("imu_sensor");
+  sensor_msgs::msg::Imu message;
+  EXPECT_FALSE(sensor.get_values_as_message(message));
+  EXPECT_TRUE(std::isnan(message.orientation.w));
+  EXPECT_TRUE(std::isnan(sensor.get_angular_velocity()[0]));
+}

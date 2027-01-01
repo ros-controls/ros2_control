@@ -93,11 +93,11 @@ public:
    *
    * Constructs and return a IMU message from the current values.
    * @param[out] message IMU message from values
-   * @return always returns true
+   * @return true if the state interfaces are assigned, false otherwise
    */
   bool get_values_as_message(sensor_msgs::msg::Imu & message) const
   {
-    update_data_from_interfaces();
+    const bool assigned = update_data_from_interfaces();
     message.orientation.x = data_[0];
     message.orientation.y = data_[1];
     message.orientation.z = data_[2];
@@ -111,17 +111,22 @@ public:
     message.linear_acceleration.y = data_[8];
     message.linear_acceleration.z = data_[9];
 
-    return true;
+    return assigned;
   }
 
 private:
   /**
    * @brief Update the data array from the state interfaces.
    * @note This method is thread-safe and non-blocking.
+   * @return false, leaving the data untouched, if the state interfaces are not assigned.
    * @note Each field keeps its last successful reading, or NaN until its first successful read.
    */
-  void update_data_from_interfaces() const
+  bool update_data_from_interfaces() const
   {
+    if (state_interfaces_.size() != data_.size())
+    {
+      return false;
+    }
     for (auto i = 0u; i < data_.size(); ++i)
     {
       const auto data = state_interfaces_[i].get().get_optional();
@@ -130,6 +135,7 @@ private:
         data_[i] = data.value();
       }
     }
+    return true;
   }
 
   // Array to store the data of the IMU sensor
