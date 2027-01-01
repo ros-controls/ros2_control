@@ -22,6 +22,45 @@
 #include "joint_limits/joint_limits_helpers.hpp"
 #include "test_joint_limiter.hpp"
 
+TEST(JointControlInterfacesDataTest, to_string)
+{
+  joint_limits::JointControlInterfacesData data;
+  data.joint_name = "joint1";
+  EXPECT_EQ(data.to_string(), "Joint: 'joint1'");
+
+  data.velocity = -0.5;
+  EXPECT_EQ(data.to_string(), "Joint: 'joint1', velocity: -0.500000");
+
+  data.position = 1.0;
+  data.effort = 2.0;
+  data.acceleration = 3.0;
+  data.jerk = 4.0;
+  EXPECT_EQ(
+    data.to_string(),
+    "Joint: 'joint1', position: 1.000000, velocity: -0.500000, effort: 2.000000, "
+    "acceleration: 3.000000, jerk: 4.000000");
+}
+
+TEST(JointInterfacesCommandLimiterDataTest, to_string)
+{
+  joint_limits::JointInterfacesCommandLimiterData data;
+  data.set_joint_name("joint1");
+  EXPECT_EQ(
+    data.to_string(),
+    "Joint: 'joint1', (actual: [Joint: 'joint1'], command: [Joint: 'joint1'], "
+    "limited: [Joint: 'joint1'])");
+
+  data.actual.position = 1.0;
+  data.command.position = 3.0;
+  data.command.velocity = 4.0;
+  data.limited.position = 2.0;
+  EXPECT_EQ(
+    data.to_string(),
+    "Joint: 'joint1', (actual: [Joint: 'joint1', position: 1.000000], "
+    "command: [Joint: 'joint1', position: 3.000000, velocity: 4.000000], "
+    "limited: [Joint: 'joint1', position: 2.000000])");
+}
+
 TEST_F(JointSaturationLimiterTest, when_loading_limiter_plugin_expect_loaded)
 {
   // Test JointSaturationLimiter loading
