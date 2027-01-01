@@ -16,30 +16,143 @@
 
 #include <chrono>
 #include <cmath>
+#include <condition_variable>
 #include <memory>
+#include <mutex>
 #include <stdexcept>
 #include <thread>
 
 #include "controller_manager/controller_manager.hpp"
 #include "rclcpp/logging.hpp"
+#include "rclcpp/utilities.hpp"
 
 bool sleep_for_sim_time(
   std::shared_ptr<controller_manager::ControllerManager> cm,
   controller_manager::ControlLoopState & state)
 {
-  // Implement sleep logic for simulated time
-  try
-  {
-    cm->get_clock()->sleep_until(state.previous_time + state.period);
-  }
-  catch (const std::runtime_error & e)
+  auto clock = cm->get_clock();
+  if (state.previous_time.get_clock_type() != clock->get_clock_type())
   {
     RCLCPP_ERROR(
-      cm->get_logger(), "sleep_until failed with error: %s. Exiting control loop and aborting....",
-      e.what());
+      cm->get_logger(),
+      "sleep_until failed: clock type mismatch between previous_time and controller manager "
+      "clock.");
     return false;
   }
-  return true;  // Placeholder return value
+
+  auto deadline = state.previous_time + state.period;
+  if (clock->get_clock_type() != RCL_ROS_TIME || !clock->ros_time_is_active())
+  {
+    try
+    {
+      clock->sleep_until(deadline);
+    }
+    catch (const std::runtime_error & e)
+    {
+      RCLCPP_ERROR(
+        cm->get_logger(),
+        "sleep_until failed with error: %s. Exiting control loop and aborting....", e.what());
+      return false;
+    }
+    return true;
+  }
+
+  struct JumpState
+  {
+    std::mutex mtx;
+    std::condition_variable cv;
+    bool jumped_backward = false;
+    bool clock_changed = false;
+    bool clock_updated = false;
+  };
+  auto jump_state = std::make_shared<JumpState>();
+
+  rcl_jump_threshold_t threshold;
+  threshold.on_clock_change = true;
+  threshold.min_forward.nanoseconds = 1;
+  threshold.min_backward.nanoseconds = -1;
+
+  auto jump_handler = clock->create_jump_callback(
+    nullptr,
+    [jump_state](const rcl_time_jump_t & jump)
+    {
+      std::lock_guard<std::mutex> lock(jump_state->mtx);
+      if (jump.delta.nanoseconds < 0)
+      {
+        jump_state->jumped_backward = true;
+      }
+      if (
+        jump.clock_change != RCL_ROS_TIME_NO_CHANGE &&
+        jump.clock_change != RCL_SYSTEM_TIME_NO_CHANGE)
+      {
+        jump_state->clock_changed = true;
+      }
+      jump_state->clock_updated = true;
+      jump_state->cv.notify_all();
+    },
+    threshold);
+
+  while (rclcpp::ok())
+  {
+    {
+      std::lock_guard<std::mutex> lock(jump_state->mtx);
+      jump_state->clock_updated = false;
+    }
+
+    const auto now = clock->now();
+    bool did_jump_backward = false;
+    bool did_clock_change = false;
+    {
+      std::lock_guard<std::mutex> lock(jump_state->mtx);
+      did_jump_backward = jump_state->jumped_backward;
+      did_clock_change = jump_state->clock_changed;
+    }
+
+    if (did_jump_backward || now < state.previous_time)
+    {
+      RCLCPP_WARN_THROTTLE(
+        cm->get_logger(), *clock, 1000,
+        "Detected backward simulation time jump; rebasing control loop deadline.");
+      {
+        std::lock_guard<std::mutex> lock(jump_state->mtx);
+        jump_state->jumped_backward = false;
+      }
+      if (!clock->started())
+      {
+        try
+        {
+          clock->wait_until_started();
+        }
+        catch (const std::runtime_error & e)
+        {
+          RCLCPP_ERROR(
+            cm->get_logger(),
+            "wait_until_started failed with error: %s. Exiting control loop and aborting....",
+            e.what());
+          return false;
+        }
+      }
+      const auto rebased_time = clock->now();
+      state.previous_time = rebased_time;
+      deadline = rebased_time + state.period;
+      continue;
+    }
+
+    if (did_clock_change || (now > state.previous_time && now >= deadline))
+    {
+      return true;
+    }
+
+    std::unique_lock<std::mutex> lock(jump_state->mtx);
+    jump_state->cv.wait_for(
+      lock, std::chrono::milliseconds(50),
+      [jump_state]() {
+        return jump_state->jumped_backward || jump_state->clock_changed ||
+               jump_state->clock_updated;
+      });
+  }
+
+  return false;
 }
 
 void sleep_for_blocking_read_write(
