@@ -23,6 +23,25 @@
 #include "controller_manager/controller_manager.hpp"
 #include "rclcpp/logging.hpp"
 
+namespace controller_manager
+{
+NominalTimestamp advance_nominal_timestamp(
+  const rclcpp::Time & anchor, const rclcpp::Duration & elapsed,
+  const std::chrono::nanoseconds & nominal_period)
+{
+  const double period_seconds = std::chrono::duration<double>(nominal_period).count();
+  const double elapsed_seconds = elapsed.seconds();
+  int64_t cycles = static_cast<int64_t>(std::llround(elapsed_seconds / period_seconds));
+  if (cycles < 1)
+  {
+    cycles = 1;
+  }
+  const auto applied_period = std::chrono::nanoseconds(nominal_period.count() * cycles);
+  return NominalTimestamp{
+    anchor + rclcpp::Duration(applied_period), rclcpp::Duration(applied_period)};
+}
+}  // namespace controller_manager
+
 bool sleep_for_sim_time(
   std::shared_ptr<controller_manager::ControllerManager> cm,
   controller_manager::ControlLoopState & state)

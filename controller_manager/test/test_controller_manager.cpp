@@ -3715,6 +3715,64 @@ TEST_P(TestControllerManagerPublishParameters, data_is_only_published_if_enabled
     publish_statistics ? cycles : 0);
 }
 
+class TestControllerManagerFixedTimestamps
+: public ControllerManagerFixture<controller_manager::ControllerManager>
+{
+public:
+  TestControllerManagerFixedTimestamps()
+  : ControllerManagerFixture<controller_manager::ControllerManager>(
+      ros2_control_test_assets::minimal_robot_urdf, "",
+      {rclcpp::Parameter("hardware_synchronization.fixed_controller_timestamps", true)})
+  {
+  }
+};
+
+TEST_F(TestControllerManagerFixedTimestamps, update_passes_nominal_timestamps_to_controllers)
+{
+  auto test_controller = std::make_shared<test_controller::TestController>();
+  controller_interface::InterfaceConfiguration cmd_cfg;
+  cmd_cfg.type = controller_interface::interface_configuration_type::INDIVIDUAL;
+  for (const auto & interface : ros2_control_test_assets::TEST_ACTUATOR_HARDWARE_COMMAND_INTERFACES)
+  {
+    cmd_cfg.names.push_back(interface);
+  }
+  test_controller->set_command_interface_configuration(cmd_cfg);
+  controller_interface::InterfaceConfiguration state_cfg;
+  state_cfg.type = controller_interface::interface_configuration_type::ALL;
+  test_controller->set_state_interface_configuration(state_cfg);
+
+  cm_->add_controller(
+    test_controller, test_controller::TEST_CONTROLLER_NAME,
+    test_controller::TEST_CONTROLLER_CLASS_NAME);
+  {
+    ControllerManagerRunner cm_runner(this);
+    ASSERT_EQ(
+      cm_->configure_controller(test_controller::TEST_CONTROLLER_NAME),
+      controller_interface::return_type::OK);
+  }
+
+  // The nominal timeline uses the ROS clock that controllers require, while the trigger clock of
+  // this test runs on steady time.
+  const rclcpp::Time nominal_time(123, 456000000, RCL_ROS_TIME);
+  time_ = nominal_time;
+  auto switch_future = std::async(
+    std::launch::async, &controller_manager::ControllerManager::switch_controller, cm_,
+    std::vector<std::string>{test_controller::TEST_CONTROLLER_NAME}, std::vector<std::string>{},
+    STRICT, true, rclcpp::Duration(0, 0));
+  ASSERT_EQ(cm_->update(time_, PERIOD), controller_interface::return_type::OK);
+  {
+    ControllerManagerRunner cm_runner(this);
+    ASSERT_EQ(switch_future.get(), controller_interface::return_type::OK);
+  }
+  ASSERT_EQ(
+    lifecycle_msgs::msg::State::PRIMARY_STATE_ACTIVE, test_controller->get_lifecycle_state().id());
+
+  ASSERT_EQ(
+    cm_->update(nominal_time + rclcpp::Duration(0, 20'000'000), PERIOD),
+    controller_interface::return_type::OK);
+  EXPECT_EQ(test_controller->last_update_time_, nominal_time + rclcpp::Duration(0, 20'000'000));
+}
+
 INSTANTIATE_TEST_SUITE_P(
   publish_parameters, TestControllerManagerPublishParameters,
   testing::Combine(testing::Bool(), testing::Bool()));

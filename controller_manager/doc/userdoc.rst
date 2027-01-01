@@ -211,6 +211,14 @@ hardware_synchronization.minimum_cycle_time (optional; double; default: 0.0001)
   ``expect_blocking_read_write`` is set to true.
   If the cycle is shorter than this, it will sleep for this period and print a warning.
 
+hardware_synchronization.fixed_controller_timestamps (optional; bool; default: false)
+  If true, controllers receive timestamps from a nominal timeline at the controller manager
+  ``update_rate`` instead of the time at which each update runs. The timeline is anchored when the
+  first blocking read completes and advances by the nearest multiple of the nominal period, so host
+  arrival jitter does not affect the controller timestamps while missed cycles advance them by
+  multiple periods. Typically used together with ``expect_blocking_read_write``. The estimates rely
+  on host-side arrival times and cannot distinguish packet loss from a sufficiently long delay.
+
 
 Handling Multiple Controller Managers (single/multiple)
 ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^

@@ -3569,7 +3569,7 @@ controller_interface::return_type ControllerManager::update(
 
   if (!get_clock()->started())
   {
-    if (time == rclcpp::Time(0, 0, this->get_trigger_clock()->get_clock_type()))
+    if (time.nanoseconds() == 0)
     {
       throw std::runtime_error(
         "No clock received, and time argument is zero. Check your controller_manager node's "
@@ -3590,6 +3590,8 @@ controller_interface::return_type ControllerManager::update(
   rclcpp::Clock & node_clock = *get_clock();
   const bool node_clock_started = node_clock.started();
   const rclcpp::Time zero_time(0, 0, trigger_clock.get_clock_type());
+  const bool fixed_controller_timestamps =
+    params_->hardware_synchronization.fixed_controller_timestamps;
 
   rt_buffer_.deactivate_controllers_list.clear();
   for (const auto & loaded_controller : rt_controller_list)
@@ -3622,11 +3624,17 @@ controller_interface::return_type ControllerManager::update(
         run_controller_at_cm_rate ? period
                                   : rclcpp::Duration::from_seconds((1.0 / controller_update_rate));
 
-      const bool first_update_cycle = (*loaded_controller.last_update_cycle_time == zero_time);
-      const rclcpp::Time current_time = node_clock_started ? trigger_clock.now() : time;
+      const bool first_update_cycle =
+        (loaded_controller.last_update_cycle_time->nanoseconds() == 0);
+      const bool use_nominal_time = fixed_controller_timestamps && (time.nanoseconds() != 0);
+      const rclcpp::Time current_time =
+        (use_nominal_time || !node_clock_started) ? time : trigger_clock.now();
+      const bool last_update_clock_matches =
+        loaded_controller.last_update_cycle_time->get_clock_type() == current_time.get_clock_type();
       const auto controller_actual_period =
-        first_update_cycle ? controller_period
-                           : (current_time - *loaded_controller.last_update_cycle_time);
+        first_update_cycle || !last_update_clock_matches
+          ? controller_period
+          : (current_time - *loaded_controller.last_update_cycle_time);
 
       const double error_now =
         std::abs((controller_actual_period.seconds() * controller_update_rate) - 1.0);
@@ -3634,7 +3642,7 @@ controller_interface::return_type ControllerManager::update(
         ((controller_actual_period.seconds() + (1.0 / static_cast<double>(update_rate_))) *
          controller_update_rate) -
         1.0);
-      const bool controller_go = run_controller_at_cm_rate || (time == zero_time) ||
+      const bool controller_go = run_controller_at_cm_rate || (time.nanoseconds() == 0) ||
                                  (error_now <= error_if_skipped) || first_update_cycle;
 
       RCLCPP_DEBUG(
@@ -3650,7 +3658,7 @@ controller_interface::return_type ControllerManager::update(
         try
         {
           const auto trigger_result =
-            loaded_controller.c->trigger_update(node_clock.now(), controller_actual_period);
+            loaded_controller.c->trigger_update(current_time, controller_actual_period);
           trigger_status = trigger_result.successful;
           controller_ret = trigger_result.result;
           if (controller_ret != controller_interface::return_type::OK)

@@ -94,9 +94,14 @@ int main(int argc, char ** argv)
   RCLCPP_INFO_EXPRESSION(
     cm->get_logger(), timing_config.expect_blocking_read_write,
     "Synchronizing control loop with hardware.");
+  const bool fixed_controller_timestamps =
+    cm->get_parameter_or<bool>("hardware_synchronization.fixed_controller_timestamps", false);
+  RCLCPP_INFO_EXPRESSION(
+    cm->get_logger(), fixed_controller_timestamps,
+    "Advancing controller timestamps on a nominal hardware timeline.");
 
   std::thread cm_thread(
-    [cm, thread_priority, timing_config]()
+    [cm, thread_priority, timing_config, fixed_controller_timestamps]()
     {
       rclcpp::Parameter cpu_affinity_param;
       if (cm->get_parameter("cpu_affinity", cpu_affinity_param))
@@ -145,6 +150,8 @@ int main(int argc, char ** argv)
       state.previous_time = cm->get_trigger_clock()->now();
       std::this_thread::sleep_for(state.period);
       state.next_iteration_time = std::chrono::steady_clock::now();
+      rclcpp::Time nominal_anchor = cm->get_clock()->now();
+      bool nominal_anchor_set = false;
       while (rclcpp::ok())
       {
         // calculate measured period
@@ -154,7 +161,27 @@ int main(int argc, char ** argv)
 
         // execute update loop
         cm->read(cm->get_trigger_clock()->now(), measured_period);
-        cm->update(cm->get_trigger_clock()->now(), measured_period);
+        if (fixed_controller_timestamps)
+        {
+          const auto node_now = cm->get_clock()->now();
+          if (!nominal_anchor_set)
+          {
+            // The first blocking read defines the phase of the nominal hardware timeline.
+            nominal_anchor = node_now;
+            nominal_anchor_set = true;
+            cm->update(nominal_anchor, rclcpp::Duration(state.period));
+          }
+          else
+          {
+            const auto nominal = controller_manager::advance_nominal_timestamp(
+              nominal_anchor, node_now - nominal_anchor, state.period);
+            cm->update(nominal.time, nominal.period);
+          }
+        }
+        else
+        {
+          cm->update(cm->get_trigger_clock()->now(), measured_period);
+        }
         cm->write(cm->get_trigger_clock()->now(), measured_period);
         state.cycle_end_time = cm->get_trigger_clock()->now();
 
