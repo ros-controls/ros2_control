@@ -2449,15 +2449,16 @@ bool ResourceManager::enforce_command_limits(const rclcpp::Duration & period)
 HardwareReadWriteStatus ResourceManager::read(
   const rclcpp::Time & /*time*/, const rclcpp::Duration & period)
 {
-  read_write_status.result = return_type::OK;
-  read_write_status.failed_hardware_names.clear();
-
   // This is needed while we load and initialize the components
   std::unique_lock<std::recursive_mutex> resource_guard(resources_lock_, std::try_to_lock);
   if (!resource_guard.owns_lock())
   {
-    return read_write_status;
+    return HardwareReadWriteStatus{return_type::OK, {}};
   }
+
+  read_write_status.result = return_type::OK;
+  read_write_status.failed_hardware_names.clear();
+
   auto read_components = [&](auto & components, bool handle_exceptions)
   {
     for (auto & component : components)
@@ -2550,15 +2551,16 @@ HardwareReadWriteStatus ResourceManager::read(
 HardwareReadWriteStatus ResourceManager::write(
   const rclcpp::Time & /*time*/, const rclcpp::Duration & period)
 {
-  read_write_status.result = return_type::OK;
-  read_write_status.failed_hardware_names.clear();
-
   // This is needed while we load and initialize the components
   std::unique_lock<std::recursive_mutex> resource_guard(resources_lock_, std::try_to_lock);
   if (!resource_guard.owns_lock())
   {
-    return read_write_status;
+    return HardwareReadWriteStatus{return_type::OK, {}};
   }
+
+  read_write_status.result = return_type::OK;
+  read_write_status.failed_hardware_names.clear();
+
   auto write_components = [&](auto & components, bool handle_exceptions)
   {
     for (auto & component : components)
