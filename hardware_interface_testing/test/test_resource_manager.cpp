@@ -3066,6 +3066,66 @@ TEST_F(ResourceManagerTestCommandLimitEnforcement, test_command_interfaces_limit
   check_limit_enforcement();
 }
 
+TEST_F(ResourceManagerTestCommandLimitEnforcement, test_bound_limiters_clamp_on_set_value)
+{
+  hardware_interface::ResourceManagerParams params;
+  params.robot_description = ros2_control_test_assets::minimal_robot_urdf;
+  params.clock = node_.get_clock();
+  params.logger = node_.get_logger();
+  params.update_rate = 100;
+
+  // The limiters are only bound to interfaces that are added after importing them
+  rm = std::make_shared<TestableResourceManager>(node_);
+  rm->import_joint_limiters(params.robot_description);
+  ASSERT_TRUE(rm->load_and_initialize_components(params));
+  activate_components(*rm);
+
+  auto position_command = rm->claim_command_interface(TEST_ACTUATOR_HARDWARE_COMMAND_INTERFACES[0]);
+  auto velocity_command = rm->claim_command_interface(TEST_SYSTEM_HARDWARE_COMMAND_INTERFACES[0]);
+
+  // From the URDF: both joints have a velocity limit of 0.2
+  const double max_velocity = 0.2;
+  const double max_position_step = max_velocity * duration.seconds();
+
+  const auto run_cycle =
+    [&](double position, double velocity, double expected_position, double expected_velocity)
+  {
+    ASSERT_EQ(rm->read(time, duration).result, hardware_interface::return_type::OK);
+
+    ASSERT_TRUE(position_command.set_value(position));
+    ASSERT_TRUE(velocity_command.set_value(velocity));
+    const double limited_position = position_command.get_optional().value();
+    const double limited_velocity = velocity_command.get_optional().value();
+    ASSERT_NEAR(limited_position, expected_position, 1.0e-8);
+    ASSERT_NEAR(limited_velocity, expected_velocity, 1.0e-8);
+
+    // The commands are already within the limits, so they must not be limited a second time
+    ASSERT_FALSE(rm->enforce_command_limits(duration));
+    ASSERT_EQ(position_command.get_optional().value(), limited_position);
+    ASSERT_EQ(velocity_command.get_optional().value(), limited_velocity);
+
+    ASSERT_EQ(rm->write(time, duration).result, hardware_interface::return_type::OK);
+  };
+
+  double expected_position = 0.0;
+  for (int i = 0; i < 50; ++i)
+  {
+    SCOPED_TRACE(i);
+    expected_position += max_position_step;
+    ASSERT_NO_FATAL_FAILURE(run_cycle(10.0, -20.0, expected_position, -max_velocity));
+  }
+  for (int i = 0; i < 50; ++i)
+  {
+    SCOPED_TRACE(i);
+    expected_position -= max_position_step;
+    ASSERT_NO_FATAL_FAILURE(run_cycle(-10.0, 20.0, expected_position, max_velocity));
+  }
+
+  // Commands within the limits are not modified
+  expected_position += 0.5 * max_position_step;
+  ASSERT_NO_FATAL_FAILURE(run_cycle(expected_position, 0.1, expected_position, 0.1));
+}
+
 class ResourceManagerTestReadWriteException : public ResourceManagerTest
 {
 public:
