@@ -340,6 +340,8 @@ There are two scripts to interact with controller manager from launch files:
     By default, the spawner unloads a controller that fails to configure before exiting with an error, so it can be
     spawned again after the parameters are fixed. With ``--no-unload-on-configure-failure``, the controller stays loaded
     in the ``unconfigured`` state; spawning it again then does not reload the parameter files.
+    ``--unload-on-kill`` always unloads a controller that fails to configure, even with
+    ``--no-unload-on-configure-failure``.
 
 .. note::
   If a single parameter file is used for multiple controllers, the spawner will automatically forward the resolved path(s) to each controller. The following methods are recommended:
