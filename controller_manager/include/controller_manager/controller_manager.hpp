@@ -292,10 +292,13 @@ protected:
    *
    * \param[in] rt_controller_list controllers in the real-time list.
    * \param[in] controllers_to_deactivate names of the controller that have to be deactivated.
+   * \param[in] controllers_to_restart controllers also requested for activation that keep their
+   * interfaces and resume async updates if they refuse deactivation.
    */
   void deactivate_controllers(
     const std::vector<ControllerSpec> & rt_controller_list,
-    const std::vector<std::string> & controllers_to_deactivate);
+    const std::vector<std::string> & controllers_to_deactivate,
+    const std::vector<std::string> & controllers_to_restart = {});
 
   /**
    * Switch chained mode for all the controllers with respect to the following cases:
@@ -422,6 +425,8 @@ private:
    * and "control loop" threads.
    */
   void clear_requests();
+
+  void manage_switch_impl(std::vector<std::string> & activate_request);
 
   /**
    * Perform hardware command mode change for the given list of controllers to activate and

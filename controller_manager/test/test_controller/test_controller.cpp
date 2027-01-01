@@ -193,6 +193,7 @@ CallbackReturn TestController::on_configure(const rclcpp_lifecycle::State & /*pr
 
 CallbackReturn TestController::on_activate(const rclcpp_lifecycle::State & /*previous_state*/)
 {
+  ++activation_count;
   verify_internal_lifecycle_id(get_lifecycle_id(), get_lifecycle_state().id());
   if (throw_on_activate)
   {
@@ -214,6 +215,12 @@ CallbackReturn TestController::on_activate(const rclcpp_lifecycle::State & /*pre
   }
 
   return CallbackReturn::SUCCESS;
+}
+
+CallbackReturn TestController::on_deactivate(const rclcpp_lifecycle::State & /*previous_state*/)
+{
+  verify_internal_lifecycle_id(get_lifecycle_id(), get_lifecycle_state().id());
+  return fail_on_deactivate ? CallbackReturn::FAILURE : CallbackReturn::SUCCESS;
 }
 
 CallbackReturn TestController::on_cleanup(const rclcpp_lifecycle::State & /*previous_state*/)
