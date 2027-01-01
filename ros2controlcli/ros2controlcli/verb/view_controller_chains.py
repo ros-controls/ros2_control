@@ -118,7 +118,12 @@ def make_state_node(s, state_interfaces):
 def _render(s, view, directory):
     """Render the graph, either into a viewer or into a file, and report where it ended up."""
     if view:
-        if os.environ.get("DISPLAY") or os.environ.get("WAYLAND_DISPLAY") or os.name == "nt":
+        if (
+            os.environ.get("DISPLAY")
+            or os.environ.get("WAYLAND_DISPLAY")
+            or os.name == "nt"
+            or sys.platform == "darwin"
+        ):
             try:
                 s.render(directory=tempfile.gettempdir(), view=True, cleanup=True)
                 return

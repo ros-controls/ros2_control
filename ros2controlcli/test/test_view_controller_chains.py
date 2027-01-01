@@ -14,6 +14,7 @@
 
 import tempfile
 import unittest
+from unittest.mock import Mock, patch
 from controller_manager_msgs.msg import ControllerState
 from controller_manager_msgs.msg import HardwareInterface
 from controller_manager_msgs.msg import HardwareComponentState
@@ -21,7 +22,7 @@ from controller_manager_msgs.msg import ChainConnection
 from controller_manager_msgs.srv import ListControllers
 from controller_manager_msgs.srv import ListHardwareComponents
 
-from ros2controlcli.verb.view_controller_chains import parse_response
+from ros2controlcli.verb.view_controller_chains import _render, parse_response
 
 
 def render(list_controllers_response, list_hardware_response):
@@ -38,6 +39,16 @@ def edges(graph):
 
 
 class TestViewControllerChains(unittest.TestCase):
+    @patch.dict("os.environ", {}, clear=True)
+    @patch("sys.platform", "darwin")
+    def test_macos_view_without_display_variables(self):
+        graph = Mock()
+        graph.render.return_value = "controller_diagram.pdf"
+        _render(graph, view=True, directory=None)
+        graph.render.assert_called_once_with(
+            directory=tempfile.gettempdir(), view=True, cleanup=True
+        )
+
     def test_expected(self):
         list_controllers_response = ListControllers.Response()
         list_hardware_response = ListHardwareComponents.Response()
