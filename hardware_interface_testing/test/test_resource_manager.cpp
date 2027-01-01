@@ -1749,7 +1749,7 @@ public:
     auto actuator = std::make_unique<SecondActuator>();
     EXPECT_CALL(*actuator, read)
       .WillOnce(
-        [&]()
+        [&](const rclcpp::Time &, const rclcpp::Duration &)
         {
           skipped = std::async(std::launch::async, cycle, time, duration);
           EXPECT_EQ(skipped.wait_for(std::chrono::seconds(5)), std::future_status::ready);
