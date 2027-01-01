@@ -13,7 +13,7 @@ docker build --tag ros2_control:source --file .docker/source/Dockerfile .
 docker run -it ros2_control:source
 ```
 
-If you are not familiar with docker, you'll want to consider how you want to maintain persistent data across container sessions. The above commands with start a **new** container and that container will persist as long as you don't remove it. If you want to return to it, you'll have to use the `docker start` command with the container id.
+If you are not familiar with docker, you'll want to consider how you want to maintain persistent data across container sessions. The above commands will start a **new** container and that container will persist as long as you don't remove it. If you want to return to it, you'll have to use the `docker start` command with the container id.
 
 A better way to maintain your code changes across coding sessions is to use docker volumes or bind mounts. Web search those terms for more documentation but a simple example is provided below. First, you must build the container as shown in the first command above, then:
 
@@ -32,7 +32,7 @@ Note: this is probably the preferred solution as changes persist across rebuilds
 ## Release folder and tag
 Installs ros2_control in the base ros2 docker container as mentioned [here](https://control.ros.org/master/doc/getting_started/getting_started.html#building-from-source). This is mainly intended for development of external packages that rely on ros2_control.
 
-You can pull a prebuilt image using the following tag: `ghcr.io/ros2-controls/ros2_control_release`.
+You can pull a prebuilt image using the following tag: `ghcr.io/ros-controls/ros2_control_release`.
 
 It can be built and run by the following commands in the directory of the ros2_control repository:
 ```
