@@ -18,6 +18,7 @@
 #define JOINT_LIMITS__JOINT_LIMITER_INTERFACE_HPP_
 
 #include <cstddef>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -137,6 +138,12 @@ public:
 
   /**
    * @brief Initialize joints from directly provided names and limits.
+   *
+   * When parameter and logging interfaces are provided, hard limit parameters
+   * (`joint_limits.<joint>.*`) are declared using the provided limits as defaults and
+   * can only tighten those limits. Values that are invalid on start up are replaced by
+   * the provided limits, runtime updates that would loosen the limits or contain invalid
+   * values are rejected by the parameter callback.
    */
   virtual bool init(
     const std::vector<std::string> & joint_names,
@@ -151,16 +158,156 @@ public:
     soft_joint_limits_ = soft_joint_limits;
     node_param_itf_ = param_itf;
     node_logging_itf_ = logging_itf;
+
+    if (number_of_joints_ != joint_limits_.size())
+    {
+      if (has_logging_interface())
+      {
+        RCLCPP_ERROR(
+          node_logging_itf_->get_logger(),
+          "JointLimiter: Number of joint names and limits do not match: %zu != %zu",
+          number_of_joints_, joint_limits_.size());
+      }
+      return false;
+    }
+
+    for (size_t i = 0; i < number_of_joints_; ++i)
+    {
+      std::string reason;
+      if (!joint_limits::is_valid_joint_limits(joint_limits_[i], reason))
+      {
+        if (has_logging_interface())
+        {
+          RCLCPP_ERROR(
+            node_logging_itf_->get_logger(), "JointLimiter: Joint '%s': invalid limits: %s",
+            joint_names_[i].c_str(), reason.c_str());
+        }
+        return false;
+      }
+    }
+
+    // The callback needs the hardware limits and the latest accepted request. Keep this state
+    // out of the class to avoid changing the ABI of the limiter interface.
+    struct ParameterState
+    {
+      std::vector<joint_limits::JointLimits> hardware_limits;
+      std::vector<joint_limits::JointLimits> requested_limits;
+    };
+    auto parameter_state = std::make_shared<ParameterState>();
+    parameter_state->hardware_limits = joint_limits_;
+    parameter_state->requested_limits = joint_limits_;
+
+    if (has_parameter_interface() && has_logging_interface())
+    {
+      for (size_t i = 0; i < number_of_joints_; ++i)
+      {
+        if (!declare_parameters(
+              joint_names_[i], node_param_itf_, node_logging_itf_,
+              parameter_state->hardware_limits[i]))
+        {
+          RCLCPP_ERROR(
+            node_logging_itf_->get_logger(),
+            "JointLimiter: Joint '%s': parameter declaration has failed", joint_names_[i].c_str());
+          return false;
+        }
+        joint_limits::JointLimits requested_limits = parameter_state->hardware_limits[i];
+        if (!get_joint_limits(
+              joint_names_[i], node_param_itf_, node_logging_itf_, requested_limits))
+        {
+          RCLCPP_ERROR(
+            node_logging_itf_->get_logger(),
+            "JointLimiter: Joint '%s': getting parameters has failed", joint_names_[i].c_str());
+          return false;
+        }
+        std::string reason;
+        if (!joint_limits::is_valid_joint_limits(requested_limits, reason))
+        {
+          RCLCPP_ERROR(
+            node_logging_itf_->get_logger(),
+            "JointLimiter: Joint '%s': invalid limits in parameters: %s. "
+            "The affected limits are taken from the hardware instead.",
+            joint_names_[i].c_str(), reason.c_str());
+        }
+        else if (!joint_limits::is_within_hardware_limits(
+                   parameter_state->hardware_limits[i], requested_limits, reason))
+        {
+          RCLCPP_ERROR(
+            node_logging_itf_->get_logger(),
+            "JointLimiter: Joint '%s': parameters would loosen the hardware limits: %s. "
+            "Requested values are clamped to the hardware limits.",
+            joint_names_[i].c_str(), reason.c_str());
+        }
+        const auto effective_limits = joint_limits::merge_limits_tighten_only(
+          parameter_state->hardware_limits[i], requested_limits);
+        parameter_state->requested_limits[i] = effective_limits;
+        joint_limits_[i] = effective_limits;
+        RCLCPP_INFO(
+          node_logging_itf_->get_logger(), "Limits for joint %zu (%s) are:\n%s", i,
+          joint_names_[i].c_str(), joint_limits_[i].to_string().c_str());
+      }
+    }
+
+    // Always hand the initial limits over to the real-time thread, also when no node
+    // interfaces are available and the limits came directly from the robot description.
     updated_limits_.set(joint_limits_);
 
-    if ((number_of_joints_ != joint_limits_.size()) && has_logging_interface())
+    if (has_parameter_interface() && has_logging_interface())
     {
-      RCLCPP_ERROR(
-        node_logging_itf_->get_logger(),
-        "JointLimiter: Number of joint names and limits do not match: %zu != %zu",
-        number_of_joints_, joint_limits_.size());
+      auto on_parameter_event_callback =
+        [this, parameter_state](const std::vector<rclcpp::Parameter> & parameters)
+      {
+        rcl_interfaces::msg::SetParametersResult set_parameters_result;
+        set_parameters_result.successful = true;
+
+        std::vector<joint_limits::JointLimits> updated_joint_limits =
+          parameter_state->requested_limits;
+        bool changed = false;
+
+        for (size_t i = 0; i < number_of_joints_; ++i)
+        {
+          joint_limits::JointLimits requested_limits = updated_joint_limits[i];
+          if (!joint_limits::check_for_limits_update(
+                joint_names_[i], parameters, node_logging_itf_, requested_limits))
+          {
+            continue;
+          }
+          std::string reason;
+          if (!joint_limits::is_valid_joint_limits(requested_limits, reason))
+          {
+            set_parameters_result.successful = false;
+            set_parameters_result.reason =
+              fmt::format("Joint '{}': invalid limits: {}", joint_names_[i], reason);
+            return set_parameters_result;
+          }
+          if (!joint_limits::is_within_hardware_limits(
+                parameter_state->hardware_limits[i], requested_limits, reason))
+          {
+            set_parameters_result.successful = false;
+            set_parameters_result.reason = fmt::format(
+              "Joint '{}': parameters would loosen the hardware limits: {}", joint_names_[i],
+              reason);
+            return set_parameters_result;
+          }
+          updated_joint_limits[i] = joint_limits::merge_limits_tighten_only(
+            parameter_state->hardware_limits[i], requested_limits);
+          changed = true;
+        }
+
+        if (changed)
+        {
+          parameter_state->requested_limits = updated_joint_limits;
+          updated_limits_.set(updated_joint_limits);
+          RCLCPP_INFO(node_logging_itf_->get_logger(), "Limits are dynamically updated!");
+        }
+
+        return set_parameters_result;
+      };
+
+      parameter_callback_ =
+        node_param_itf_->add_on_set_parameters_callback(on_parameter_event_callback);
     }
-    return (number_of_joints_ == joint_limits_.size()) && on_init();
+
+    return on_init();
   }
 
   /**

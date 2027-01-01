@@ -41,6 +41,7 @@
 #include "rclcpp/logger.hpp"
 #include "rclcpp/node_interfaces/node_clock_interface.hpp"
 #include "rclcpp/node_interfaces/node_logging_interface.hpp"
+#include "rclcpp/node_interfaces/node_parameters_interface.hpp"
 #include "rclcpp/time.hpp"
 #include "rclcpp_lifecycle/state.hpp"
 
@@ -145,6 +146,21 @@ public:
 
   /**
    * @brief Import joint limiters from the URDF.
+   *
+   * Hard limit parameters (`joint_limits.<joint>.*`) are declared with the URDF limits as
+   * defaults and can only tighten them.
+   *
+   * @param urdf string containing the URDF.
+   * @param param_itf node parameters interface used to declare and read limit parameters.
+   * @param logging_itf node logging interface used by the joint limiters.
+   */
+  void import_joint_limiters(
+    const std::string & urdf,
+    const rclcpp::node_interfaces::NodeParametersInterface::SharedPtr & param_itf,
+    const rclcpp::node_interfaces::NodeLoggingInterface::SharedPtr & logging_itf);
+
+  /**
+   * @brief Import joint limiters from the URDF using only the limits from the URDF.
    * @param urdf string containing the URDF.
    */
   void import_joint_limiters(const std::string & urdf);

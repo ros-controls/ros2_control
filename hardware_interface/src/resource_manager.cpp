@@ -781,7 +781,10 @@ public:
     }
   }
 
-  void import_joint_limiters(const std::vector<HardwareInfo> & hardware_infos)
+  void import_joint_limiters(
+    const std::vector<HardwareInfo> & hardware_infos,
+    const rclcpp::node_interfaces::NodeParametersInterface::SharedPtr & param_itf,
+    const rclcpp::node_interfaces::NodeLoggingInterface::SharedPtr & logging_itf)
   {
     const auto are_joint_limits_enabled =
       [&](
@@ -810,16 +813,11 @@ public:
         }
 
         std::vector<joint_limits::SoftJointLimits> soft_limits;
-        hard_joint_limits_.insert({joint_name, limits});
         const std::vector<joint_limits::JointLimits> hard_limits{limits};
-        joint_limits::JointInterfacesCommandLimiterData data;
-        data.set_joint_name(joint_name);
-        limiters_data_.insert({joint_name, data});
-        // If the joint limits is found in the softlimits, then extract it
+        // If the joint limits are found in the soft limits, then extract them
         if (hw_info.soft_limits.find(joint_name) != hw_info.soft_limits.end())
         {
           soft_limits = {hw_info.soft_limits.at(joint_name)};
-          soft_joint_limits_.insert({joint_name, hw_info.soft_limits.at(joint_name)});
           RCLCPP_INFO(
             get_logger(), "Using SoftJointLimiter for joint '%s' in hardware '%s' : '%s'",
             joint_name.c_str(), hw_info.name.c_str(), soft_limits[0].to_string().c_str());
@@ -848,7 +846,21 @@ public:
             joint_name.c_str(), hw_info.name.c_str());
           limits_interface = std::make_unique<joint_limits::JointSoftLimiter>();
         }
-        limits_interface->init({joint_name}, hard_limits, soft_limits, nullptr, nullptr);
+        if (!limits_interface->init({joint_name}, hard_limits, soft_limits, param_itf, logging_itf))
+        {
+          throw std::runtime_error(fmt::format(
+            "Failed to initialize the joint limiter for joint '{}' in hardware '{}'", joint_name,
+            hw_info.name));
+        }
+
+        hard_joint_limits_.insert({joint_name, limits});
+        joint_limits::JointInterfacesCommandLimiterData data;
+        data.set_joint_name(joint_name);
+        limiters_data_.insert({joint_name, data});
+        if (!soft_limits.empty())
+        {
+          soft_joint_limits_.insert({joint_name, soft_limits[0]});
+        }
         joint_limiters_interface_[hw_info.name].insert({joint_name, std::move(limits_interface)});
       }
     }
@@ -1637,11 +1649,19 @@ bool ResourceManager::load_and_initialize_components(
   return components_are_loaded_and_initialized_;
 }
 
-void ResourceManager::import_joint_limiters(const std::string & urdf)
+void ResourceManager::import_joint_limiters(
+  const std::string & urdf,
+  const rclcpp::node_interfaces::NodeParametersInterface::SharedPtr & param_itf,
+  const rclcpp::node_interfaces::NodeLoggingInterface::SharedPtr & logging_itf)
 {
   std::lock_guard<std::recursive_mutex> guard(joint_limiters_lock_);
   const auto hardware_info = hardware_interface::parse_control_resources_from_urdf(urdf);
-  resource_storage_->import_joint_limiters(hardware_info);
+  resource_storage_->import_joint_limiters(hardware_info, param_itf, logging_itf);
+}
+
+void ResourceManager::import_joint_limiters(const std::string & urdf)
+{
+  import_joint_limiters(urdf, nullptr, nullptr);
 }
 
 bool ResourceManager::are_components_initialized() const

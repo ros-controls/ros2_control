@@ -30,6 +30,7 @@
 #include "lifecycle_msgs/msg/state.hpp"
 #include "mock_components/generic_system.hpp"
 #include "rclcpp/node.hpp"
+#include "rclcpp/node_options.hpp"
 #include "rclcpp_lifecycle/state.hpp"
 #include "ros2_control_test_assets/descriptions.hpp"
 
@@ -909,6 +910,32 @@ TEST_F(TestGenericSystem, load_generic_system_2dof)
   auto urdf =
     ros2_control_test_assets::urdf_head + hw_sys_2dof_ + ros2_control_test_assets::urdf_tail;
   ASSERT_NO_THROW(TestableResourceManager rm(node_, urdf));
+}
+
+TEST_F(TestGenericSystem, joint_limits_parameters_only_tighten_urdf_limits)
+{
+  auto node = std::make_shared<rclcpp::Node>("joint_limits_params_test");
+  const std::string urdf = std::string(ros2_control_test_assets::urdf_head) +
+                           ros2_control_test_assets::hardware_resources +
+                           ros2_control_test_assets::urdf_tail;
+
+  hardware_interface::ResourceManager rm(node->get_clock(), node->get_logger());
+  ASSERT_NO_THROW(rm.import_joint_limiters(
+    urdf, node->get_node_parameters_interface(), node->get_node_logging_interface()));
+
+  // URDF limits for joint1: position [-pi, pi], velocity 0.2, effort 0.1
+  ASSERT_TRUE(node->has_parameter("joint_limits.joint1.max_velocity"));
+  EXPECT_DOUBLE_EQ(node->get_parameter("joint_limits.joint1.max_velocity").as_double(), 0.2);
+
+  auto result = node->set_parameter(rclcpp::Parameter("joint_limits.joint1.max_velocity", 0.25));
+  EXPECT_FALSE(result.successful);
+
+  result = node->set_parameter(rclcpp::Parameter("joint_limits.joint1.max_velocity", 0.1));
+  EXPECT_TRUE(result.successful) << result.reason;
+  EXPECT_DOUBLE_EQ(node->get_parameter("joint_limits.joint1.max_velocity").as_double(), 0.1);
+
+  result = node->set_parameter(rclcpp::Parameter("joint_limits.joint1.max_position", 4.0));
+  EXPECT_FALSE(result.successful);
 }
 
 // Test inspired by hardware_interface/test_resource_manager.cpp
