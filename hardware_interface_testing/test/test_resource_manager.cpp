@@ -24,6 +24,7 @@
 #include <chrono>
 #include <cmath>
 #include <functional>
+#include <future>
 #include <memory>
 #include <stdexcept>
 #include <string>
@@ -1734,6 +1735,44 @@ public:
   using FunctionT =
     std::function<hardware_interface::HardwareReadWriteStatus(rclcpp::Time, rclcpp::Duration)>;
 
+  void check_skipped_cycle(FunctionT cycle)
+  {
+    using hardware_interface::return_type;
+    class SecondActuator : public ExternalComponent
+    {
+    public:
+      MOCK_METHOD(return_type, read, (const rclcpp::Time &, const rclcpp::Duration &), (override));
+    };
+
+    // The first actuator's error has already been recorded when the second actuator runs.
+    std::future<hardware_interface::HardwareReadWriteStatus> skipped;
+    auto actuator = std::make_unique<SecondActuator>();
+    EXPECT_CALL(*actuator, read)
+      .WillOnce(
+        [&]()
+        {
+          skipped = std::async(std::launch::async, cycle, time, duration);
+          EXPECT_EQ(skipped.wait_for(std::chrono::seconds(5)), std::future_status::ready);
+          return return_type::OK;
+        });
+
+    hardware_interface::HardwareComponentParams params{};
+    params.clock = node_.get_clock();
+    params.hardware_info.name = "SecondActuator";
+    params.hardware_info.type = "actuator";
+    rm->import_component(std::move(actuator), params);
+    activate_components(*rm, {"SecondActuator"});
+
+    ASSERT_TRUE(claimed_itfs[0].set_value(test_constants::READ_FAIL_VALUE));
+    const auto status = rm->read(time, duration);
+    ASSERT_TRUE(skipped.valid());
+    const auto other = skipped.get();
+    EXPECT_EQ(other.result, return_type::OK);
+    EXPECT_THAT(other.failed_hardware_names, testing::IsEmpty());
+    EXPECT_EQ(status.result, return_type::ERROR);
+    EXPECT_THAT(status.failed_hardware_names, testing::ElementsAre(TEST_ACTUATOR_HARDWARE_NAME));
+  }
+
   void check_read_or_write_failure(
     FunctionT method_that_fails, FunctionT other_method, const double fail_value)
   {
@@ -1980,6 +2019,18 @@ public:
 
   // values to set to hardware to simulate failure on read and write
 };
+
+TEST_F(ResourceManagerTestReadWriteError, skipped_read_preserves_pending_error)
+{
+  setup_resource_manager_and_do_initial_checks();
+  check_skipped_cycle([this](auto t, auto dt) { return rm->read(t, dt); });
+}
+
+TEST_F(ResourceManagerTestReadWriteError, skipped_write_preserves_pending_error)
+{
+  setup_resource_manager_and_do_initial_checks();
+  check_skipped_cycle([this](auto t, auto dt) { return rm->write(t, dt); });
+}
 
 TEST_F(ResourceManagerTestReadWriteError, handle_error_on_hardware_read)
 {
