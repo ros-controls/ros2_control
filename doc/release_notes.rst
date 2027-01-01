@@ -9,6 +9,7 @@ controller_interface
 ********************
 * ``IMUSensor`` and ``PoseSensor`` now report NaN for each field until its first successful read. Later timeouts keep that field's last reading. (`#3902 <https://github.com/ros-controls/ros2_control/issues/3902>`__)
 * The new ``MagneticFieldSensor`` semantic component provides an interface for reading data from magnetometers. (`#2627 <https://github.com/ros-controls/ros2_control/pull/2627>`__)
+* ``GPSSensor`` now reports ``STATUS_UNKNOWN`` / ``SERVICE_UNKNOWN`` when the status or service interface holds NaN or a value outside its type, instead of an undefined cast (a NaN status read as ``STATUS_FIX``). (`#3897 <https://github.com/ros-controls/ros2_control/pull/3897>`__)
 * The controller_manager will now deactivate the entire controller chain if a controller in the chain fails during the update cycle. `(#2681 <https://github.com/ros-controls/ros2_control/pull/2681>`__)
 * The update rate of the controller will now be approximated to a closer achievable frequency, when its frequency is not achievable with the current controller manager update rate. (`#2828 <https://github.com/ros-controls/ros2_control/pull/2828>`__)
 * The lifecycle ID is cached internally in the controller to avoid calls to get_lifecycle_state() in the real-time control loop. (`#2884 <https://github.com/ros-controls/ros2_control/pull/2884>`__)
