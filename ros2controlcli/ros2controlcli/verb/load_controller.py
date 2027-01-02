@@ -123,7 +123,16 @@ class LoadControllerVerb(VerbExtension):
                         True,
                         5.0,
                     )
-                    if not response.ok:
+                    deactivated = response.ok
+                    if deactivated:
+                        controllers = list_controllers(
+                            node, args.controller_manager, 20.0
+                        ).controller
+                        deactivated = any(
+                            c.name == args.controller_name and c.state == "inactive"
+                            for c in controllers
+                        )
+                    if not deactivated:
                         print(
                             f"{bcolors.FAIL}Error deactivating controller : {args.controller_name}, check controller_manager logs{bcolors.ENDC}"
                         )

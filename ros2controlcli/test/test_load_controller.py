@@ -32,7 +32,14 @@ class TestLoadController(unittest.TestCase):
             controller_manager="controller_manager",
         )
 
-    def _call_main(self, args, controllers, switch_ok=True, switch_message=""):
+    def _call_main(
+        self,
+        args,
+        controllers,
+        switch_ok=True,
+        switch_message="",
+        controllers_after_switch=None,
+    ):
         node = MagicMock()
         node.get_namespace.return_value = "/"
         switch_response = MagicMock(ok=switch_ok, message=switch_message)
@@ -50,7 +57,13 @@ class TestLoadController(unittest.TestCase):
             patch("builtins.print") as print_mock,
         ):
             strategy_cls.return_value.direct_node.__enter__.return_value = node
-            list_mock.return_value.controller = controllers
+            if controllers_after_switch is None:
+                list_mock.return_value.controller = controllers
+            else:
+                list_mock.side_effect = [
+                    MagicMock(controller=controllers),
+                    MagicMock(controller=controllers_after_switch),
+                ]
             switch_mock.return_value = switch_response
             configure_mock.return_value = configure_response
             rc = LoadControllerVerb().main(args=args)
@@ -69,7 +82,9 @@ class TestLoadController(unittest.TestCase):
         args = self._make_args("inactive")
         controllers = [ControllerState(name="ctrl_1", state="active")]
         rc, switch_mock, configure_mock, load_mock, _, print_mock, node = self._call_main(
-            args, controllers
+            args,
+            controllers,
+            controllers_after_switch=[ControllerState(name="ctrl_1", state="inactive")],
         )
 
         self.assertEqual(rc, 0)
@@ -135,12 +150,35 @@ class TestLoadController(unittest.TestCase):
         self.assertIn("Error deactivating controller", printed)
         self.assertNotIn("Successfully loaded controller", printed)
 
+    def test_set_state_inactive_fails_when_controller_not_inactive_after_switch(self):
+        for state in ("unconfigured", "finalized"):
+            with self.subTest(state=state):
+                args = self._make_args("inactive")
+                controllers = [ControllerState(name="ctrl_1", state="active")]
+                rc, switch_mock, _, _, _, print_mock, node = self._call_main(
+                    args,
+                    controllers,
+                    controllers_after_switch=[ControllerState(name="ctrl_1", state=state)],
+                )
+
+                switch_mock.assert_called_once_with(
+                    node,
+                    "controller_manager",
+                    ["ctrl_1"],
+                    [],
+                    SwitchController.Request.STRICT,
+                    True,
+                    5.0,
+                )
+                self.assertEqual(rc, 1)
+                printed = " ".join(str(call.args[0]) for call in print_mock.call_args_list)
+                self.assertIn("Error deactivating controller", printed)
+                self.assertNotIn("Successfully loaded controller", printed)
+
     def test_set_state_inactive_keeps_already_inactive_controller(self):
         args = self._make_args("inactive")
         controllers = [ControllerState(name="ctrl_1", state="inactive")]
-        rc, switch_mock, configure_mock, _, _, print_mock, _ = self._call_main(
-            args, controllers
-        )
+        rc, switch_mock, configure_mock, _, _, print_mock, _ = self._call_main(args, controllers)
 
         self.assertEqual(rc, 0)
         configure_mock.assert_not_called()
