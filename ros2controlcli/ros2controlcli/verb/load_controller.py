@@ -20,6 +20,7 @@ from controller_manager import (
     set_controller_parameters_from_param_files,
     bcolors,
 )
+from controller_manager_msgs.srv import SwitchController
 
 from ros2cli.node.direct import add_arguments
 from ros2cli.node.strategy import NodeStrategy
@@ -110,6 +111,30 @@ class LoadControllerVerb(VerbExtension):
                     if not response.ok:
                         print(
                             f"{bcolors.FAIL}Error activating controller : {args.controller_name}, check controller_manager logs{bcolors.ENDC}"
+                        )
+                        return 1
+                elif args.set_state == "inactive" and loaded_state == "active":
+                    response = switch_controllers(
+                        node,
+                        args.controller_manager,
+                        [args.controller_name],
+                        [],
+                        SwitchController.Request.STRICT,
+                        True,
+                        5.0,
+                    )
+                    deactivated = response.ok
+                    if deactivated:
+                        controllers = list_controllers(
+                            node, args.controller_manager, 20.0
+                        ).controller
+                        deactivated = any(
+                            c.name == args.controller_name and c.state == "inactive"
+                            for c in controllers
+                        )
+                    if not deactivated:
+                        print(
+                            f"{bcolors.FAIL}Error deactivating controller : {args.controller_name}, check controller_manager logs{bcolors.ENDC}"
                         )
                         return 1
 
