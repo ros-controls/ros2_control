@@ -20,6 +20,7 @@ from controller_manager import (
     set_controller_parameters_from_param_files,
     bcolors,
 )
+from controller_manager_msgs.srv import SwitchController
 
 from ros2cli.node.direct import add_arguments
 from ros2cli.node.strategy import NodeStrategy
@@ -118,7 +119,7 @@ class LoadControllerVerb(VerbExtension):
                         args.controller_manager,
                         [args.controller_name],
                         [],
-                        True,
+                        SwitchController.Request.STRICT,
                         True,
                         5.0,
                     )

@@ -17,6 +17,7 @@ import unittest
 from unittest.mock import MagicMock, patch
 
 from controller_manager_msgs.msg import ControllerState
+from controller_manager_msgs.srv import SwitchController
 
 from ros2controlcli.verb import load_controller as load_controller_module
 from ros2controlcli.verb.load_controller import LoadControllerVerb
@@ -31,10 +32,10 @@ class TestLoadController(unittest.TestCase):
             controller_manager="controller_manager",
         )
 
-    def _call_main(self, args, controllers, switch_ok=True):
+    def _call_main(self, args, controllers, switch_ok=True, switch_message=""):
         node = MagicMock()
         node.get_namespace.return_value = "/"
-        switch_response = MagicMock(ok=switch_ok)
+        switch_response = MagicMock(ok=switch_ok, message=switch_message)
         configure_response = MagicMock(ok=True)
 
         with (
@@ -79,7 +80,7 @@ class TestLoadController(unittest.TestCase):
             "controller_manager",
             ["ctrl_1"],
             [],
-            True,
+            SwitchController.Request.STRICT,
             True,
             5.0,
         )
@@ -98,7 +99,34 @@ class TestLoadController(unittest.TestCase):
             "controller_manager",
             ["ctrl_1"],
             [],
+            SwitchController.Request.STRICT,
             True,
+            5.0,
+        )
+        self.assertEqual(rc, 1)
+        printed = " ".join(str(call.args[0]) for call in print_mock.call_args_list)
+        self.assertIn("Error deactivating controller", printed)
+        self.assertNotIn("Successfully loaded controller", printed)
+
+    def test_set_state_inactive_fails_when_blocked_by_preceding_controller(self):
+        args = self._make_args("inactive")
+        controllers = [ControllerState(name="ctrl_1", state="active")]
+        rc, switch_mock, _, _, _, print_mock, node = self._call_main(
+            args,
+            controllers,
+            switch_ok=False,
+            switch_message=(
+                "Unable to deactivate controller with name 'ctrl_1' because preceding "
+                "controller with name 'leader' is currently active and will not be deactivated."
+            ),
+        )
+
+        switch_mock.assert_called_once_with(
+            node,
+            "controller_manager",
+            ["ctrl_1"],
+            [],
+            SwitchController.Request.STRICT,
             True,
             5.0,
         )
