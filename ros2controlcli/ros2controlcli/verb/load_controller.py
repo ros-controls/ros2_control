@@ -112,6 +112,21 @@ class LoadControllerVerb(VerbExtension):
                             f"{bcolors.FAIL}Error activating controller : {args.controller_name}, check controller_manager logs{bcolors.ENDC}"
                         )
                         return 1
+                elif args.set_state == "inactive" and loaded_state == "active":
+                    response = switch_controllers(
+                        node,
+                        args.controller_manager,
+                        [args.controller_name],
+                        [],
+                        True,
+                        True,
+                        5.0,
+                    )
+                    if not response.ok:
+                        print(
+                            f"{bcolors.FAIL}Error deactivating controller : {args.controller_name}, check controller_manager logs{bcolors.ENDC}"
+                        )
+                        return 1
 
                 print(
                     f"{bcolors.OKBLUE}Successfully loaded controller {args.controller_name} into state {args.set_state}{bcolors.ENDC}"
